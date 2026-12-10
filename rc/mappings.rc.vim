@@ -110,6 +110,10 @@ cnoremap <C-y>          <C-r>*
 " cnoremap W w !sudo tee % > /dev/null
 " cnoremap vdiff vertical<Space>diffsplit<Space>
 nnoremap d. :.diffget<CR>
+" Jump between changes: vimdiff, :InlineDiff, and :InlineDiffView. Recursive,
+" so the plugin's buffer-local ]c/[c are used where defined.
+nmap <C-j> ]c
+nmap <C-k> [c
 command! W w !sudo tee % > /dev/null
 command! -nargs=1 -complete=file Vdiff vertical<Space>diffsplit<Space>
 " au FileType plantuml command! OpenUml :!google-chrome %

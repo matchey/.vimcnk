@@ -80,6 +80,7 @@ It is display only.
   `<Tab>` completes branches, tags, `HEAD`, `HEAD~`, and `:0`.
 - `:InlineDiffOff` disables it.
 - `]c` / `[c` jump between hunks while enabled (built-in behavior in diff mode).
+  `<C-j>` / `<C-k>` do the same here, in `:InlineDiffView`, and in diff mode.
 
 The base revision is read when the view is enabled; run `:InlineDiff {rev}`
 again after committing or staging. A file absent from the revision is shown
