@@ -93,6 +93,12 @@ groups `InlineDiffAdd`, `InlineDiffAddText`, `InlineDiffDelete`, and
 `InlineDiffDeleteText`; the muted defaults need `termguicolors` (with
 256 colours, approximate `ctermbg` values are used).
 
+`termguicolors` is enabled on terminals that set `COLORTERM=truecolor`.
+Other highlight groups then get their gui colours and attributes copied from
+the cterm ones, so molokai and the rc overrides look as with 256 colours
+(colours 0-15 use xterm's defaults). `InlineDiff*` groups keep their own gui
+colours. Test: `vim -Nu NONE -i NONE -n -es -S tests/cterm_to_gui.vim`.
+
 Options: `g:inline_diff_debounce` (ms, default `200`), `g:inline_diff_signs`
 (show `+` `~` `_` sign text, default `0`), and `g:inline_diff_sign_priority`
 (default `10`).
