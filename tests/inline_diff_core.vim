@@ -4,6 +4,23 @@ vim9script
 
 import '../scripts/inline_diff/core.vim' as core
 
+# --- PadVirt ---
+
+def TestPadVirt()
+  const virt = [
+    {lnum: 1, align: 'above', text: '-ab'},
+    {lnum: 1, align: 'above', text: "-\u3042"},
+    {lnum: 2, align: 'below', text: '-abcdef'},
+  ]
+  assert_equal([
+    {lnum: 1, align: 'above', text: '-ab   '},
+    {lnum: 1, align: 'above', text: "-\u3042   "},
+    {lnum: 2, align: 'below', text: '-abcdef'},
+  ], core.PadVirt(virt, 6))
+  # Unknown width (buffer not in a window): unchanged.
+  assert_equal(virt, core.PadVirt(virt, 0))
+enddef
+
 # --- HunksFromIndices ---
 
 def Hunks(old: list<string>, new: list<string>): list<dict<any>>
@@ -246,6 +263,7 @@ TestUnifiedChangeShowsOldThenNew()
 TestUnifiedInsertAndDelete()
 TestUnifiedMissingSides()
 TestSyntaxRuns()
+TestPadVirt()
 TestDisplayLinesFillEmptyLines()
 TestParseArgs()
 TestParseArgsErrors()

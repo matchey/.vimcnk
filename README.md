@@ -85,6 +85,9 @@ The base revision is read when the view is enabled; run `:InlineDiff {rev}`
 again after committing or staging. A file absent from the revision is shown
 as entirely added. Deleted lines cannot be selected or yanked and have no
 syntax highlighting; use `:InlineDiffView` for that.
+Deleted lines are padded with spaces to the narrowest window showing the
+buffer, so their colour spans the row; wider windows show the next line's
+colour after the padding.
 
 `:InlineDiffView [rev] [--] path...` opens a read-only unified diff of each
 file in its own tab (arguments as in `git diff`; `rev` defaults to `HEAD`).

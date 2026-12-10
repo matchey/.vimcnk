@@ -55,11 +55,13 @@ enddef
 
 # prop_list() does not return virtual text in display order (Vim shows it in
 # insertion order, which the core tests cover), so compare sorted entries.
+# The padding to the window width is stripped; TestDeletedLinesFillWindow
+# covers it.
 def Virt(buf: number): list<list<any>>
   var result: list<list<any>> = []
   for lnum in range(1, getbufinfo(buf)[0].linecount)
     for p in prop_list(lnum, {bufnr: buf, types: ['inline_diff_delete']})
-      result->add([lnum, p.text_align, p.text])
+      result->add([lnum, p.text_align, substitute(p.text, ' \+$', '', '')])
     endfor
   endfor
   return sort(result)
@@ -105,6 +107,45 @@ def TestDeletionOnlyIsShownBelow()
   assert_equal([[1, 'above', '-one'], [2, 'below', '-four']], Virt(buf))
   InlineDiffOff
   g:inline_diff_signs = 0
+enddef
+
+def VirtWidths(buf: number): list<number>
+  var result: list<number> = []
+  for lnum in range(1, getbufinfo(buf)[0].linecount)
+    for p in prop_list(lnum, {bufnr: buf, types: ['inline_diff_delete']})
+      result->add(strdisplaywidth(p.text))
+    endfor
+  endfor
+  return result
+enddef
+
+def TextWidth(): number
+  return winwidth(0) - getwininfo(win_getid())[0].textoff
+enddef
+
+def TestDeletedLinesFillWindow()
+  const buf = Open('a.txt')
+  setline(3, 'THREE')
+  :4delete
+  setlocal number
+  InlineDiff
+  Wait(buf)
+  # Measured after the add sign opened the sign column.
+  assert_equal([TextWidth(), TextWidth()], VirtWidths(buf))
+  # The narrowest window showing the buffer decides; others would wrap.
+  vsplit
+  vertical resize 30
+  doautocmd WinResized
+  assert_equal([30 - getwininfo(win_getid())[0].textoff, 30 - getwininfo(win_getid())[0].textoff],
+    VirtWidths(buf))
+  close
+  doautocmd WinResized
+  assert_equal([TextWidth(), TextWidth()], VirtWidths(buf))
+  setlocal nonumber
+  # OptionSet is not triggered while Vim starts, which includes this script.
+  doautocmd OptionSet number
+  assert_equal([TextWidth(), TextWidth()], VirtWidths(buf))
+  InlineDiffOff
 enddef
 
 def TestSignTextIsOptional()
@@ -280,6 +321,7 @@ enddef
 SetUpRepo()
 TestShowsChangesAgainstHead()
 TestDeletionOnlyIsShownBelow()
+TestDeletedLinesFillWindow()
 TestFollowsBufferEdits()
 TestExplicitRevisionAndSwitching()
 TestIndexRevision()

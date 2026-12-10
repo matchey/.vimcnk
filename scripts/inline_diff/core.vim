@@ -127,6 +127,14 @@ export def BuildView(hunks: list<dict<any>>, opts: dict<any>): dict<any>
   return view
 enddef
 
+# Pad deleted lines to `width` display cells. Virtual text is coloured only
+# as far as its text reaches, and the rest of the row would take the next
+# line's colour. Longer lines and width 0 (unknown) are left as they are.
+export def PadVirt(virt: list<dict<any>>, width: number): list<dict<any>>
+  return virt->mapnew((_, v) => extend(copy(v),
+    {text: v.text .. repeat(' ', width - strdisplaywidth(v.text))}))
+enddef
+
 # View buffer text: Vim draws the cursor on an empty line before
 # start-of-line virtual text (the gutter), so empty lines hold one space.
 export def DisplayLines(lines: list<string>): list<string>

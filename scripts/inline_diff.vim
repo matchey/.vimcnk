@@ -166,9 +166,6 @@ enddef
 def Apply(state: dict<any>, view: dict<any>)
   const bufnr = state.bufnr
   ClearMarks(bufnr)
-  for v in view.virt
-    prop_add(v.lnum, 0, {type: PROP_DELETE, bufnr: bufnr, text: v.text, text_align: v.align})
-  endfor
   for w in view.words
     prop_add(w.lnum, w.col, {type: PROP_TEXT, bufnr: bufnr, length: w.len})
   endfor
@@ -177,6 +174,33 @@ def Apply(state: dict<any>, view: dict<any>)
     priority: g:inline_diff_sign_priority,
   })))
   state.hunk_starts = view.hunk_starts
+  state.view = view
+  # After the signs, which can open the sign column.
+  AddVirt(state)
+enddef
+
+# Text width of the narrowest window showing the buffer, 0 when hidden.
+def TextWidth(bufnr: number): number
+  const widths = win_findbuf(bufnr)->mapnew((_, w) => winwidth(w) - getwininfo(w)[0].textoff)
+  return empty(widths) ? 0 : min(widths)
+enddef
+
+def AddVirt(state: dict<any>)
+  const width = TextWidth(state.bufnr)
+  for v in core.PadVirt(state.view.virt, width)
+    prop_add(v.lnum, 0, {type: PROP_DELETE, bufnr: state.bufnr, text: v.text, text_align: v.align})
+  endfor
+  state.pad_width = width
+enddef
+
+# Re-pad deleted lines whose window width changed.
+def Repad()
+  for state in values(states)
+    if bufloaded(state.bufnr) && TextWidth(state.bufnr) != state.pad_width
+      prop_remove({type: PROP_DELETE, bufnr: state.bufnr, all: true})
+      AddVirt(state)
+    endif
+  endfor
 enddef
 
 def ViewOptions(bufnr: number): dict<any>
@@ -276,6 +300,7 @@ def Enable(bufnr: number, rev: string)
   DefineTypes()
   var state = {
     bufnr: bufnr, rev: rev, base: base, timer: 0, hunk_starts: [], saved_maps: {},
+    view: {virt: []}, pad_width: 0,
   }
   states[string(bufnr)] = state
   augroup InlineDiffBuffer
@@ -590,7 +615,9 @@ enddef
 augroup InlineDiff
   autocmd!
   autocmd ColorScheme * DefineHighlights()
+  autocmd WinResized,VimResized,BufWinEnter * Repad()
   autocmd BufWinEnter * ApplyWindow()
+  autocmd OptionSet number,relativenumber,numberwidth,signcolumn,foldcolumn Repad()
   autocmd VimLeavePre * keys(states)->map((_, k) => Disable(str2nr(k)))
 augroup END
 
