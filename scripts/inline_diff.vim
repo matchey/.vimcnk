@@ -6,6 +6,9 @@ vim9script
 #   :InlineDiff [rev]  toggle (rev given: enable or switch base; default HEAD,
 #                      ':0' is the index)
 #   :InlineDiffOff     disable
+#
+# :InlineDiffView [rev] [--] path... opens a read-only unified diff of each
+# file in its own tab, with syntax highlighting on both sides.
 
 if exists('g:loaded_inline_diff')
   finish
@@ -24,6 +27,18 @@ g:inline_diff_signs = get(g:, 'inline_diff_signs', 0)
 
 const PROP_DELETE = 'inline_diff_delete'
 const PROP_TEXT = 'inline_diff_text'
+const PROP_DELETE_TEXT = 'inline_diff_delete_text'
+const PROP_GUTTER = {
+  same: 'inline_diff_gutter_same',
+  add: 'inline_diff_gutter_add',
+  delete: 'inline_diff_gutter_delete',
+}
+const VIEW_SIGN_GROUP = 'inline_diff_view'
+const VIEW_SIGN_NAMES = {add: 'InlineDiffViewAdd', delete: 'InlineDiffViewDelete'}
+# Padding spaces keep their row's colour, above trailing-space :match
+# highlights (priority 10) so that only real trailing spaces stand out.
+const PAD_GROUPS = {same: 'InlineDiffViewPad', add: 'InlineDiffAdd', delete: 'InlineDiffDelete'}
+const PAD_PRIORITY = 11
 const SIGN_GROUP = 'inline_diff'
 const SIGN_NAMES = {
   add: 'InlineDiffAdd',
@@ -42,6 +57,8 @@ def DefineHighlights()
   highlight default InlineDiffAddText guibg=#4f6b3a ctermbg=28
   highlight default InlineDiffDelete guibg=#4a3535 ctermbg=52
   highlight default InlineDiffDeleteText guibg=#6b3f3f ctermbg=88
+  # No colours; nocombine still masks lower highlights, unlike an empty group.
+  highlight default InlineDiffViewPad term=nocombine cterm=nocombine gui=nocombine
 enddef
 
 def DefineTypes()
@@ -82,13 +99,21 @@ def Git(dir: string, args: string): dict<any>
   return {ok: v:shell_error == 0, out: out}
 enddef
 
-# Resolve the buffer to {root, spec} for `git cat-file`, or {error}.
+# Resolve the buffer to {root, path, spec} for `git cat-file`, or {error}.
 def Resolve(bufnr: number, rev: string): dict<any>
   if getbufvar(bufnr, '&buftype') != '' || bufname(bufnr) == ''
     return {error: 'not a file buffer'}
   endif
-  const file = resolve(fnamemodify(bufname(bufnr), ':p'))
-  const top = Git(fnamemodify(file, ':h'), 'rev-parse --show-toplevel')
+  return ResolvePath(resolve(fnamemodify(bufname(bufnr), ':p')), rev)
+enddef
+
+# Like Resolve() for an absolute file name, which may no longer exist.
+def ResolvePath(file: string, rev: string): dict<any>
+  var dir = fnamemodify(file, ':h')
+  while !isdirectory(dir) && dir != '/'
+    dir = fnamemodify(dir, ':h')
+  endwhile
+  const top = Git(dir, 'rev-parse --show-toplevel')
   if !top.ok
     return {error: 'not in a git work tree'}
   endif
@@ -98,29 +123,36 @@ def Resolve(bufnr: number, rev: string): dict<any>
   endif
   const path = file[strlen(root) + 1 :]
   if rev =~ INDEX_REV
-    return {root: root, spec: ':0:' .. path}
+    return {root: root, path: path, spec: ':0:' .. path}
   endif
-  if !Git(root, 'rev-parse --verify --quiet ' .. shellescape(rev .. '^{commit}')).ok
+  if !IsRev(root, rev)
     return {error: 'unknown revision: ' .. rev}
   endif
-  return {root: root, spec: rev .. ':' .. path}
+  return {root: root, path: path, spec: rev .. ':' .. path}
+enddef
+
+def IsRev(dir: string, rev: string): bool
+  return rev =~ INDEX_REV
+    || Git(dir, 'rev-parse --verify --quiet ' .. shellescape(rev .. '^{commit}')).ok
+enddef
+
+def InRev(target: dict<any>): bool
+  return Git(target.root, 'cat-file -e ' .. shellescape(target.spec)).ok
 enddef
 
 # Lines of the file at the target revision ([] when absent there), or an
 # error message.
-def ReadBase(target: dict<any>, bufnr: number): any
-  if !Git(target.root, 'cat-file -e ' .. shellescape(target.spec)).ok
+def ReadBase(target: dict<any>): any
+  if !InRev(target)
     return []
   endif
   const lines = systemlist('git -C ' .. shellescape(target.root) .. ' cat-file -p '
     .. shellescape(target.spec))
-  if v:shell_error != 0
-    return 'cannot read ' .. target.spec
-  endif
-  # Buffer lines of a 'dos' file have no CR; match them.
-  return getbufvar(bufnr, '&fileformat') == 'dos'
-    ? lines->mapnew((_, l) => substitute(l, '\r$', '', ''))
-    : lines
+  return v:shell_error == 0 ? lines : 'cannot read ' .. target.spec
+enddef
+
+def StripCR(lines: list<string>): list<string>
+  return lines->mapnew((_, l) => substitute(l, '\r$', '', ''))
 enddef
 
 def ClearMarks(bufnr: number)
@@ -234,11 +266,13 @@ def Enable(bufnr: number, rev: string)
     Error(target.error)
     return
   endif
-  const base = ReadBase(target, bufnr)
-  if type(base) == v:t_string
-    Error(base)
+  const read = ReadBase(target)
+  if type(read) == v:t_string
+    Error(read)
     return
   endif
+  # Buffer lines of a 'dos' file have no CR; match them.
+  const base = getbufvar(bufnr, '&fileformat') == 'dos' ? StripCR(read) : read
   DefineTypes()
   var state = {
     bufnr: bufnr, rev: rev, base: base, timer: 0, hunk_starts: [], saved_maps: {},
@@ -273,9 +307,241 @@ export def IsPending(bufnr: number): bool
   return !empty(state) && state.timer != 0
 enddef
 
+# --- :InlineDiffView ---
+
+def DefineViewTypes()
+  DefineHighlights()
+  # Changed words override the linehl background, as in DefineTypes().
+  const types = {
+    [PROP_DELETE_TEXT]: {highlight: 'InlineDiffDeleteText', override: true},
+    [PROP_TEXT]: {highlight: 'InlineDiffAddText', override: true},
+    [PROP_GUTTER.same]: {highlight: 'LineNr'},
+    [PROP_GUTTER.add]: {highlight: 'InlineDiffAdd'},
+    [PROP_GUTTER.delete]: {highlight: 'InlineDiffDelete'},
+  }
+  for [name, props] in items(types)
+    if empty(prop_type_get(name))
+      prop_type_add(name, props)
+    endif
+  endfor
+  sign_define([
+    {name: VIEW_SIGN_NAMES.add, linehl: 'InlineDiffAdd'},
+    {name: VIEW_SIGN_NAMES.delete, linehl: 'InlineDiffDelete'},
+  ])
+enddef
+
+# Filetype the path would get, detected without firing FileType, so that
+# ftplugins, LSP clients, and other FileType hooks do not attach to the view.
+def DetectFiletype(path: string): string
+  if !exists('#filetypedetect')
+    return ''
+  endif
+  const save_ei = &eventignore
+  var ft = ''
+  set eventignore+=FileType
+  try
+    execute 'silent doautocmd filetypedetect BufRead ' .. fnameescape(path)
+    ft = &l:filetype
+  finally
+    setlocal filetype=
+    &eventignore = save_ei
+  endtry
+  return ft
+enddef
+
+def GutterDigits(rows: list<dict<any>>): number
+  return len(string(max([1] + rows->mapnew((_, r) => max([r.old_lnum, r.new_lnum])))))
+enddef
+
+def GutterText(row: dict<any>, width: number): string
+  const Num = (n: number) => printf('%*s', width, n == 0 ? '' : string(n))
+  const mark = {same: ' ', add: '+', delete: '-'}[row.kind]
+  return Num(row.old_lnum) .. ' ' .. Num(row.new_lnum) .. ' ' .. mark .. ' '
+enddef
+
+def DecorateView(u: dict<any>)
+  const bufnr = bufnr('%')
+  const width = GutterDigits(u.rows)
+  for lnum in range(1, len(u.rows))
+    const row = u.rows[lnum - 1]
+    prop_add(lnum, 1, {type: PROP_GUTTER[row.kind], text: GutterText(row, width)})
+  endfor
+  for w in u.words
+    prop_add(w.lnum, w.col, {type: w.side == 'old' ? PROP_DELETE_TEXT : PROP_TEXT, length: w.len})
+  endfor
+  sign_placelist(range(1, len(u.rows))
+    ->filter((_, l) => u.rows[l - 1].kind != 'same')
+    ->map((_, l) => ({buffer: bufnr, group: VIEW_SIGN_GROUP, lnum: l,
+      name: VIEW_SIGN_NAMES[u.rows[l - 1].kind], priority: g:inline_diff_sign_priority})))
+enddef
+
+def ReusableWindow(): bool
+  return winnr('$') == 1 && bufname('%') == '' && &buftype == '' && !&modified
+    && line('$') == 1 && getline(1) == ''
+enddef
+
+# Open the unified diff of one file in a new tab; returns success.
+def OpenView(rev: string, file: string): bool
+  const abs = resolve(fnamemodify(file, ':p'))
+  if isdirectory(abs)
+    Error('not a file: ' .. file)
+    return false
+  endif
+  const target = ResolvePath(abs, rev)
+  if has_key(target, 'error')
+    Error(target.error .. ': ' .. file)
+    return false
+  endif
+  const exists = filereadable(abs) == 1
+  if !exists && !InRev(target)
+    Error('not found in the work tree or ' .. rev .. ': ' .. file)
+    return false
+  endif
+  const read = ReadBase(target)
+  if type(read) == v:t_string
+    Error(read)
+    return false
+  endif
+  const old = StripCR(read)
+  const new = exists ? StripCR(readfile(abs)) : []
+  const u = core.BuildUnified(old, new,
+    core.HunksFromIndices(old, new, diff(old, new, {output: 'indices'})))
+
+  const name = 'inlinediff://' .. rev .. '/' .. target.path
+  if bufexists(name)
+    execute 'silent bwipeout! ' .. bufnr(name)
+  endif
+  if ReusableWindow()
+    enew
+  else
+    tabnew
+  endif
+  setlocal buftype=nofile bufhidden=hide noswapfile nonumber norelativenumber
+  # The gutter is virtual text; linehl signs still colour lines without the column.
+  setlocal signcolumn=no
+  execute 'silent file ' .. fnameescape(name)
+  setline(1, core.DisplayLines(u.lines))
+  setlocal nomodifiable nomodified
+  &l:syntax = DetectFiletype(abs)
+  DecorateView(u)
+  b:inline_diff_view = {path: abs, rows: u.rows, hunk_starts: u.hunk_starts,
+    pads: core.PadLines(u.lines, u.rows),
+    gutter: strdisplaywidth(GutterText({kind: 'same', old_lnum: 0, new_lnum: 0},
+      GutterDigits(u.rows)))}
+  ApplyWindow()
+  for [lhs, rhs] in [[']c', 'ViewJump(1, v:count1)'], ['[c', 'ViewJump(-1, v:count1)'],
+      ['<CR>', 'ViewOpen()'], ['q', 'ViewClose()']]
+    execute 'nnoremap <buffer> <silent> ' .. lhs .. ' <ScriptCmd>' .. rhs .. '<CR>'
+  endfor
+  return true
+enddef
+
+# Window matches and options outlive buffer switches, so they are reset for
+# whichever buffer the window shows.
+def ApplyWindow()
+  ApplyPads()
+  ApplyWrapIndent()
+  RestoreReturnView()
+enddef
+
+def RestoreReturnView()
+  const ret = get(w:, 'inline_diff_return', {})
+  if !empty(ret) && ret.bufnr == bufnr()
+    winrestview(ret.view)
+    unlet w:inline_diff_return
+  endif
+enddef
+
+def ApplyPads()
+  for id in get(w:, 'inline_diff_pads', [])
+    silent! matchdelete(id)
+  endfor
+  const pads = exists('b:inline_diff_view') ? b:inline_diff_view.pads : {}
+  w:inline_diff_pads = items(pads)->mapnew((_, kv) => matchaddpos(PAD_GROUPS[kv[0]],
+    kv[1]->mapnew((_, l) => [l, 1]), PAD_PRIORITY))
+enddef
+
+# Wrapped rows start under the text instead of under the gutter.
+def ApplyWrapIndent()
+  if exists('b:inline_diff_view')
+    &l:breakindent = true
+    &l:breakindentopt = 'shift:' .. b:inline_diff_view.gutter
+    w:inline_diff_wrap = true
+  elseif get(w:, 'inline_diff_wrap', false)
+    &l:breakindent = &g:breakindent
+    &l:breakindentopt = &g:breakindentopt
+    unlet w:inline_diff_wrap
+  endif
+enddef
+
+def ViewJump(dir: number, count: number)
+  const lnum = core.NextHunk(b:inline_diff_view.hunk_starts, line('.'), dir, count)
+  if lnum > 0
+    execute 'normal! ' .. lnum .. 'G'
+  endif
+enddef
+
+# Edit the source file at the cursor row's new line; deleted rows use the
+# next remaining line (or the previous one at the end).
+def ViewOpen()
+  const view = b:inline_diff_view
+  if !filereadable(view.path)
+    Error('file does not exist: ' .. view.path)
+    return
+  endif
+  var nums = view.rows->mapnew((_, r) => r.new_lnum)
+  const cur = line('.') - 1
+  const after = nums[cur :]->filter((_, n) => n > 0)
+  const before = nums->slice(0, cur)->filter((_, n) => n > 0)
+  const lnum = !empty(after) ? after[0] : !empty(before) ? before[-1] : 1
+  # Vim centres the cursor after a buffer switch; keep its screen row instead
+  # and let <C-^> return to this exact view.
+  const row = line('.') - line('w0')
+  w:inline_diff_return = {bufnr: bufnr(), view: winsaveview()}
+  execute 'edit +' .. lnum .. ' ' .. fnameescape(view.path)
+  winrestview({topline: max([1, lnum - row])})
+enddef
+
+def ViewClose()
+  if tabpagenr('$') > 1
+    tabclose
+  else
+    quit
+  endif
+enddef
+
+def View(args: list<string>)
+  const parsed = core.ParseArgs(args, (s) => IsRev(getcwd(), s),
+    (s) => !empty(glob(s, true, true)))
+  if has_key(parsed, 'error')
+    Error(parsed.error)
+    return
+  endif
+  if len(parsed.paths) > &tabpagemax
+    Error(printf('%d files exceed ''tabpagemax'' (%d)', len(parsed.paths), &tabpagemax))
+    return
+  endif
+  DefineViewTypes()
+  var first = 0
+  for path in parsed.paths
+    if OpenView(parsed.rev, path) && first == 0
+      first = tabpagenr()
+    endif
+  endfor
+  if first > 0
+    execute 'tabnext ' .. first
+  endif
+enddef
+
+def CompleteView(lead: string, line: string, pos: number): list<string>
+  const files = getcompletion(lead, 'file')
+  return line =~ '\s--\s' ? files : CompleteRev(lead, line, pos) + files
+enddef
+
 augroup InlineDiff
   autocmd!
   autocmd ColorScheme * DefineHighlights()
+  autocmd BufWinEnter * ApplyWindow()
   autocmd VimLeavePre * keys(states)->map((_, k) => Disable(str2nr(k)))
 augroup END
 
@@ -292,3 +558,4 @@ enddef
 
 command! -nargs=? -complete=customlist,CompleteRev InlineDiff Toggle(<q-args>)
 command! -bar InlineDiffOff Disable(bufnr('%'))
+command! -nargs=+ -complete=customlist,CompleteView InlineDiffView View([<f-args>])

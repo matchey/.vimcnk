@@ -42,6 +42,18 @@ def TestHunksMissingBaseIsAllAdded()
     removed: [], added: ['x', 'y']}], Hunks([], ['x', 'y']))
 enddef
 
+# The cursor on an empty line is drawn before start-of-line virtual text.
+def TestDisplayLinesFillEmptyLines()
+TestPadLinesByKind()
+  assert_equal(['a', ' ', '  ', ' '], core.DisplayLines(['a', '', '  ', '']))
+enddef
+
+def TestPadLinesByKind()
+  const rows = ['same', 'same', 'add', 'delete', 'add']->mapnew((_, k) => ({kind: k}))
+  assert_equal({same: [2], delete: [4]}, core.PadLines(['a', '', 'b', '', 'c'], rows))
+  assert_equal({}, core.PadLines(['a'], [{kind: 'same'}]))
+enddef
+
 def TestHunksIdentical()
   assert_equal([], Hunks(['a'], ['a']))
 enddef
@@ -133,6 +145,66 @@ def TestExpandTabsUsesDisplayColumns()
   assert_equal('日  x', core.ExpandTabs("日\tx", 4))
 enddef
 
+# --- BuildUnified ---
+
+def Unified(old: list<string>, new: list<string>): dict<any>
+  return core.BuildUnified(old, new, Hunks(old, new))
+enddef
+
+def RowList(u: dict<any>): list<list<any>>
+  return u.rows->mapnew((_, r) => [r.kind, r.old_lnum, r.new_lnum])
+enddef
+
+def TestUnifiedChangeShowsOldThenNew()
+  const u = Unified(['a', 'b x', 'c'], ['a', 'b y', 'c'])
+  assert_equal(['a', 'b x', 'b y', 'c'], u.lines)
+  assert_equal([['same', 1, 1], ['delete', 2, 0], ['add', 0, 2], ['same', 3, 3]],
+    RowList(u))
+  assert_equal([{lnum: 2, col: 3, len: 1, side: 'old'},
+    {lnum: 3, col: 3, len: 1, side: 'new'}], u.words)
+  assert_equal([2], u.hunk_starts)
+enddef
+
+def TestUnifiedInsertAndDelete()
+  const u = Unified(['x', 'a', 'c'], ['a', 'b', 'c', 'd'])
+  assert_equal(['x', 'a', 'b', 'c', 'd'], u.lines)
+  assert_equal([['delete', 1, 0], ['same', 2, 1], ['add', 0, 2], ['same', 3, 3],
+    ['add', 0, 4]], RowList(u))
+  assert_equal([], u.words)
+  assert_equal([1, 3, 5], u.hunk_starts)
+enddef
+
+def TestUnifiedMissingSides()
+  assert_equal([['add', 0, 1], ['add', 0, 2]], RowList(Unified([], ['p', 'q'])))
+  assert_equal([['delete', 1, 0]], RowList(Unified(['p'], [])))
+  assert_equal([['same', 1, 1]], RowList(Unified(['p'], ['p'])))
+enddef
+
+# --- ParseArgs ---
+
+def Parse(args: list<string>): dict<any>
+  const revs = ['HEAD', 'main', 'both']
+  const paths = ['a.txt', 'dir', 'both']
+  return core.ParseArgs(args, (s) => index(revs, s) >= 0, (s) => index(paths, s) >= 0)
+enddef
+
+def TestParseArgs()
+  assert_equal({rev: 'HEAD', paths: ['a.txt', 'gone.txt']}, Parse(['a.txt', 'gone.txt']))
+  assert_equal({rev: 'main', paths: ['a.txt']}, Parse(['main', 'a.txt']))
+  assert_equal({rev: 'main', paths: ['main']}, Parse(['main', '--', 'main']))
+  assert_equal({rev: 'HEAD', paths: ['both']}, Parse(['--', 'both']))
+  # A deleted file that is not a revision is still a path.
+  assert_equal({rev: 'HEAD', paths: ['gone.txt']}, Parse(['gone.txt']))
+enddef
+
+def TestParseArgsErrors()
+  assert_match('ambiguous', Parse(['both', 'a.txt']).error)
+  assert_match('no path', Parse(['main']).error)
+  assert_match('no path', Parse([]).error)
+  assert_match('no path', Parse(['main', '--']).error)
+  assert_match('revision', Parse(['main', 'HEAD', '--', 'a.txt']).error)
+enddef
+
 # --- NextHunk ---
 
 def TestNextHunk()
@@ -163,6 +235,12 @@ TestBuildViewAdd()
 TestBuildViewDeleteAtTop()
 TestBuildViewDeleteBelow()
 TestExpandTabsUsesDisplayColumns()
+TestUnifiedChangeShowsOldThenNew()
+TestUnifiedInsertAndDelete()
+TestUnifiedMissingSides()
+TestDisplayLinesFillEmptyLines()
+TestParseArgs()
+TestParseArgsErrors()
 TestNextHunk()
 if !empty(v:errors)
   for e in v:errors

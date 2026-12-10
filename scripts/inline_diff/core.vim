@@ -1,6 +1,6 @@
 vim9script
-# Pure computation for the inline diff view: diff parsing, word-level diff,
-# and building the display model. No buffer, option, or process access.
+# Pure computation for the inline diff views: hunks, word-level diff,
+# display models, and argument parsing. No buffer, option, or process access.
 
 # Identifier runs, whitespace runs, or any other single character
 # (each multibyte character is its own token).
@@ -125,6 +125,99 @@ export def BuildView(hunks: list<dict<any>>, opts: dict<any>): dict<any>
     view.hunk_starts->add(part.start)
   endfor
   return view
+enddef
+
+# View buffer text: Vim draws the cursor on an empty line before
+# start-of-line virtual text (the gutter), so empty lines hold one space.
+export def DisplayLines(lines: list<string>): list<string>
+  return lines->mapnew((_, l) => l == '' ? ' ' : l)
+enddef
+
+# Line numbers of the padded (originally empty) lines, grouped by row kind.
+export def PadLines(lines: list<string>, rows: list<dict<any>>): dict<list<number>>
+  var pads: dict<list<number>> = {}
+  for i in range(len(lines))->filter((_, i) => lines[i] == '')
+    pads->extend({[rows[i].kind]: get(pads, rows[i].kind, []) + [i + 1]})
+  endfor
+  return pads
+enddef
+
+# 0-based index of the first line a hunk side covers.
+def FirstIndex(start: number, count: number): number
+  return count == 0 ? start : start - 1
+enddef
+
+# Whole-file unified model for the view-only buffer:
+#   lines:       old and new text, removed lines before their replacement
+#   rows:        per line {kind: same/add/delete, old_lnum, new_lnum} (0 = none)
+#   words:       changed byte ranges {lnum, col, len, side: old/new}
+#   hunk_starts: first row of each hunk, ascending
+export def BuildUnified(old: list<string>, new: list<string>,
+    hunks: list<dict<any>>): dict<any>
+  var u = {lines: [], rows: [], words: [], hunk_starts: []}
+  var oi = 0
+  var ni = 0
+  for h in hunks + [{old_start: len(old) + 1, old_count: 1, removed: [], added: []}]
+    const until = FirstIndex(h.old_start, h.old_count)
+    while oi < until
+      u.lines->add(old[oi])
+      u.rows->add({kind: 'same', old_lnum: oi + 1, new_lnum: ni + 1})
+      oi += 1
+      ni += 1
+    endwhile
+    if empty(h.removed) && empty(h.added)
+      break
+    endif
+    u.hunk_starts->add(len(u.rows) + 1)
+    const first_removed = len(u.rows) + 1
+    for line in h.removed
+      u.lines->add(line)
+      oi += 1
+      u.rows->add({kind: 'delete', old_lnum: oi, new_lnum: 0})
+    endfor
+    const first_added = len(u.rows) + 1
+    for line in h.added
+      u.lines->add(line)
+      ni += 1
+      u.rows->add({kind: 'add', old_lnum: 0, new_lnum: ni})
+    endfor
+    for k in range(min([len(h.removed), len(h.added)]))
+      const w = WordDiff(h.removed[k], h.added[k])
+      u.words->extend(w.old->mapnew((_, r) => ({lnum: first_removed + k, col: r.col, len: r.len, side: 'old'})))
+      u.words->extend(w.new->mapnew((_, r) => ({lnum: first_added + k, col: r.col, len: r.len, side: 'new'})))
+    endfor
+  endfor
+  return u
+enddef
+
+# Parse `[REV] [--] path...` like git diff. Without `--`, the first argument
+# is the revision when is_rev() accepts it; is_path() detects ambiguity.
+# Returns {rev, paths} or {error}.
+export def ParseArgs(args: list<string>, Is_rev: func(string): bool,
+    Is_path: func(string): bool): dict<any>
+  const sep = index(args, '--')
+  var revs: list<string>
+  var paths: list<string>
+  if sep >= 0
+    revs = args->slice(0, sep)
+    paths = args->slice(sep + 1)
+  elseif !empty(args) && Is_rev(args[0])
+    if Is_path(args[0])
+      return {error: 'ambiguous argument ' .. args[0] .. ': use -- to separate paths'}
+    endif
+    revs = args->slice(0, 1)
+    paths = args->slice(1)
+  else
+    revs = []
+    paths = args
+  endif
+  if len(revs) > 1
+    return {error: 'only one revision is allowed'}
+  endif
+  if empty(paths)
+    return {error: 'no path given'}
+  endif
+  return {rev: empty(revs) ? 'HEAD' : revs[0], paths: paths}
 enddef
 
 # Line of the count-th hunk start after (dir > 0) or before (dir < 0) lnum.

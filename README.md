@@ -84,7 +84,15 @@ It is display only.
 The base revision is read when the view is enabled; run `:InlineDiff {rev}`
 again after committing or staging. A file absent from the revision is shown
 as entirely added. Deleted lines cannot be selected or yanked and have no
-syntax highlighting.
+syntax highlighting; use `:InlineDiffView` for that.
+
+`:InlineDiffView [rev] [--] path...` opens a read-only unified diff of each
+file in its own tab (arguments as in `git diff`; `rev` defaults to `HEAD`).
+Both old and new lines keep syntax highlighting, and old/new line numbers
+are shown in front of each line. `]c` / `[c` jump between hunks, `<CR>`
+edits the file at that line, at the same screen row (`<C-^>` returns to the
+same view), and `q` closes the tab. A file missing from the work tree is
+shown as entirely deleted. Opening more files than `'tabpagemax'` is refused.
 
 Added and changed lines get a full-line background (through a sign, so the
 sign column opens while there are changes); changed words are emphasized.
@@ -103,10 +111,11 @@ Options: `g:inline_diff_debounce` (ms, default `200`), `g:inline_diff_signs`
 (show `+` `~` `_` sign text, default `0`), and `g:inline_diff_sign_priority`
 (default `10`).
 
-Requires Vim 9.1 or later (builtin `diff()`) with `+textprop`; the command is
-not defined on older Vim. Tests:
+Requires Vim 9.1 or later (builtin `diff()`) with `+textprop`; the commands
+are not defined on older Vim. Tests:
 
 ```sh
 vim -Nu NONE -i NONE -n -es -S tests/inline_diff_core.vim
 vim -Nu NONE -i NONE -n -es -S tests/inline_diff.vim
+vim -Nu NONE -i NONE -n -es -S tests/inline_diff_view.vim
 ```
