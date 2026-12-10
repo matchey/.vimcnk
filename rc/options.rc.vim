@@ -651,6 +651,7 @@ execute 'source' fnamemodify(expand('<sfile>'), ':h:h').'/scripts/vnewTab.vim'
 execute 'source' fnamemodify(expand('<sfile>'), ':h:h').'/scripts/histignore.vim'
 execute 'source' fnamemodify(expand('<sfile>'), ':h:h').'/scripts/SetRelativeNumber.vim'
 execute 'source' fnamemodify(expand('<sfile>'), ':h:h').'/scripts/DiffOrig.vim'
+execute 'source' fnamemodify(expand('<sfile>'), ':h:h').'/scripts/inline_diff.vim'
 if has('terminal')
   execute 'source' fnamemodify(expand('<sfile>'), ':h:h').'/scripts/SessionFunc.vim'
 endif

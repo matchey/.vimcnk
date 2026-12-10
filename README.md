@@ -66,3 +66,34 @@ completion provider; they do not call Copilot:
 ```sh
 vim -Nu NONE -i NONE -n -es -S tests/commit_msg.vim
 ```
+
+## Inline diff view
+
+`:InlineDiff [rev]` shows the current buffer's changes against a git revision
+in place, similar to a unified diff: deleted lines appear as virtual text,
+added and changed lines are highlighted with changed words emphasized, and
+markers appear in the sign column. The view follows edits as you type.
+It is display only.
+
+- `:InlineDiff` toggles the view against `HEAD`.
+- `:InlineDiff {rev}` enables it or switches the base; `:0` is the index.
+- `:InlineDiffOff` disables it.
+- `]c` / `[c` jump between hunks while enabled (built-in behavior in diff mode).
+
+The base revision is read when the view is enabled; run `:InlineDiff {rev}`
+again after committing or staging. A file absent from the revision is shown
+as entirely added. Deleted lines cannot be selected or yanked and have no
+syntax highlighting.
+
+Options: `g:inline_diff_debounce` (ms, default `200`),
+`g:inline_diff_max_tokens` (word diff limit per line, default `200`), and
+`g:inline_diff_sign_priority` (default `10`). Highlight groups
+`InlineDiffAdd`, `InlineDiffChange`, `InlineDiffText`, and `InlineDiffDelete`
+link to the corresponding `Diff*` groups.
+
+Requires Vim 9.0 with `+textprop` and `+job`. Tests:
+
+```sh
+vim -Nu NONE -i NONE -n -es -S tests/inline_diff_core.vim
+vim -Nu NONE -i NONE -n -es -S tests/inline_diff.vim
+```
