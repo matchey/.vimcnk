@@ -71,8 +71,8 @@ vim -Nu NONE -i NONE -n -es -S tests/commit_msg.vim
 
 `:InlineDiff [rev]` shows the current buffer's changes against a git revision
 in place, similar to a unified diff: deleted lines appear as virtual text,
-added and changed lines are highlighted with changed words emphasized, and
-markers appear in the sign column. The view follows edits as you type.
+and added and changed lines are highlighted with changed words emphasized.
+The view follows edits as you type.
 It is display only.
 
 - `:InlineDiff` toggles the view against `HEAD`.
@@ -86,10 +86,16 @@ again after committing or staging. A file absent from the revision is shown
 as entirely added. Deleted lines cannot be selected or yanked and have no
 syntax highlighting.
 
-Options: `g:inline_diff_debounce` (ms, default `200`) and
-`g:inline_diff_sign_priority` (default `10`). Highlight groups
-`InlineDiffAdd`, `InlineDiffChange`, `InlineDiffText`, and `InlineDiffDelete`
-link to the corresponding `Diff*` groups.
+Added and changed lines get a full-line background (through a sign, so the
+sign column opens while there are changes); changed words are emphasized.
+Colours are background only, so syntax colours stay visible. Override the
+groups `InlineDiffAdd`, `InlineDiffAddText`, `InlineDiffDelete`, and
+`InlineDiffDeleteText`; the muted defaults need `termguicolors` (with
+256 colours, approximate `ctermbg` values are used).
+
+Options: `g:inline_diff_debounce` (ms, default `200`), `g:inline_diff_signs`
+(show `+` `~` `_` sign text, default `0`), and `g:inline_diff_sign_priority`
+(default `10`).
 
 Requires Vim 9.1 or later (builtin `diff()`) with `+textprop`; the command is
 not defined on older Vim. Tests:

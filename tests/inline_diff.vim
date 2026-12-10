@@ -94,6 +94,7 @@ def TestShowsChangesAgainstHead()
 enddef
 
 def TestDeletionOnlyIsShownBelow()
+  g:inline_diff_signs = 1
   const buf = Open('a.txt')
   :4delete
   :1delete
@@ -102,6 +103,44 @@ def TestDeletionOnlyIsShownBelow()
   assert_equal([[1, 'InlineDiffDeleteTop'], [2, 'InlineDiffDelete']],
     Signs(buf))
   assert_equal([[1, 'above', '-one'], [2, 'below', '-four']], Virt(buf))
+  InlineDiffOff
+  g:inline_diff_signs = 0
+enddef
+
+def TestSignTextIsOptional()
+  const buf = Open('a.txt')
+  setline(2, 'two')
+  :4delete
+  InlineDiff
+  Wait(buf)
+  # Line backgrounds stay; text-only delete markers are not placed.
+  assert_equal([[2, 'InlineDiffChange']], Signs(buf))
+  const def = sign_getdefined('InlineDiffChange')[0]
+  assert_false(has_key(def, 'text'))
+  assert_equal('InlineDiffAdd', def.linehl)
+  InlineDiffOff
+  g:inline_diff_signs = 1
+  InlineDiff
+  Wait(buf)
+  assert_equal([[2, 'InlineDiffChange'], [3, 'InlineDiffDelete']], Signs(buf))
+  assert_equal('~', trim(sign_getdefined('InlineDiffChange')[0].text))
+  InlineDiffOff
+  g:inline_diff_signs = 0
+enddef
+
+def TestHighlightsAreBackgroundOnly()
+  const buf = Open('a.txt')
+  InlineDiff
+  for name in ['InlineDiffAdd', 'InlineDiffAddText', 'InlineDiffDelete', 'InlineDiffDeleteText']
+    const hl = hlget(name, true)[0]
+    assert_true(has_key(hl, 'guibg') && has_key(hl, 'ctermbg'), name)
+    assert_false(has_key(hl, 'guifg') || has_key(hl, 'ctermfg') || has_key(hl, 'linksto'), name)
+  endfor
+  # The sign's linehl would otherwise hide the changed-word background.
+  assert_equal(1, prop_type_get('inline_diff_text').override)
+  highlight clear
+  doautocmd ColorScheme
+  assert_equal('#3a4630', hlget('InlineDiffAdd', true)[0].guibg)
   InlineDiffOff
 enddef
 
@@ -251,6 +290,8 @@ TestToggleOffCleansUp()
 TestReloadKeepsView()
 TestHunkJump()
 TestCompletesRevisions()
+TestSignTextIsOptional()
+TestHighlightsAreBackgroundOnly()
 TestWipeoutDisables()
 
 delete(repo, 'rf')

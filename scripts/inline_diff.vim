@@ -1,7 +1,7 @@
 vim9script
 # Inline (unified-style) diff view of the current buffer against a git
 # revision: deleted lines as virtual text, changed lines and words highlighted,
-# and markers in the sign column. Display only.
+# and optional markers in the sign column. Display only.
 #
 #   :InlineDiff [rev]  toggle (rev given: enable or switch base; default HEAD,
 #                      ':0' is the index)
@@ -20,6 +20,7 @@ import './inline_diff/core.vim' as core
 
 g:inline_diff_debounce = get(g:, 'inline_diff_debounce', 200)
 g:inline_diff_sign_priority = get(g:, 'inline_diff_sign_priority', 10)
+g:inline_diff_signs = get(g:, 'inline_diff_signs', 0)
 
 const PROP_DELETE = 'inline_diff_delete'
 const PROP_TEXT = 'inline_diff_text'
@@ -35,11 +36,12 @@ const INDEX_REV = '^:0\=$'
 # Per-buffer state keyed by string(bufnr).
 var states: dict<dict<any>> = {}
 
+# Background only, so syntax colours stay visible on real lines.
 def DefineHighlights()
-  highlight default link InlineDiffAdd DiffAdd
-  highlight default link InlineDiffChange DiffChange
-  highlight default link InlineDiffText DiffText
-  highlight default link InlineDiffDelete DiffDelete
+  highlight default InlineDiffAdd guibg=#3a4630 ctermbg=22
+  highlight default InlineDiffAddText guibg=#4f6b3a ctermbg=28
+  highlight default InlineDiffDelete guibg=#4a3535 ctermbg=52
+  highlight default InlineDiffDeleteText guibg=#6b3f3f ctermbg=88
 enddef
 
 def DefineTypes()
@@ -48,14 +50,25 @@ def DefineTypes()
     prop_type_add(PROP_DELETE, {highlight: 'InlineDiffDelete'})
   endif
   if empty(prop_type_get(PROP_TEXT))
-    prop_type_add(PROP_TEXT, {highlight: 'InlineDiffText'})
+    # Override, as the sign's linehl would hide the background otherwise.
+    prop_type_add(PROP_TEXT, {highlight: 'InlineDiffAddText', override: true})
   endif
-  sign_define([
+  # Changed lines use the Add colour; the old text is shown above them.
+  const defs = [
     {name: SIGN_NAMES.add, text: '+', texthl: 'InlineDiffAdd', linehl: 'InlineDiffAdd'},
-    {name: SIGN_NAMES.change, text: '~', texthl: 'InlineDiffChange', linehl: 'InlineDiffChange'},
+    {name: SIGN_NAMES.change, text: '~', texthl: 'InlineDiffAdd', linehl: 'InlineDiffAdd'},
     {name: SIGN_NAMES.delete, text: '_', texthl: 'InlineDiffDelete'},
     {name: SIGN_NAMES.delete_top, text: '‾', texthl: 'InlineDiffDelete'},
-  ])
+  ]
+  # Redefine so a changed g:inline_diff_signs takes effect.
+  sign_undefine(values(SIGN_NAMES)->filter((_, n) => !empty(sign_getdefined(n))))
+  sign_define(g:inline_diff_signs ? defs
+    : defs->mapnew((_, d) => d->copy()->filter((k, _) => k != 'text')))
+enddef
+
+# Without sign text, delete markers would only open an empty sign column.
+def ShowsSign(kind: string): bool
+  return g:inline_diff_signs || kind == 'add' || kind == 'change'
 enddef
 
 def Error(msg: string)
@@ -127,7 +140,7 @@ def Apply(state: dict<any>, view: dict<any>)
   for w in view.words
     prop_add(w.lnum, w.col, {type: PROP_TEXT, bufnr: bufnr, length: w.len})
   endfor
-  sign_placelist(view.signs->mapnew((_, s) => ({
+  sign_placelist(view.signs->copy()->filter((_, s) => ShowsSign(s.kind))->map((_, s) => ({
     buffer: bufnr, group: SIGN_GROUP, lnum: s.lnum, name: SIGN_NAMES[s.kind],
     priority: g:inline_diff_sign_priority,
   })))
