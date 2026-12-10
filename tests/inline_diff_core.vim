@@ -261,6 +261,25 @@ def TestBlobSpec()
   assert_equal(':0:d/a.txt', core.BlobSpec(':0', 'd/a.txt'))
 enddef
 
+# --- Renames ---
+
+# `git diff` arguments listing the range's changes; [] when git cannot.
+def TestRenameArgs()
+  const R = (old: string, new: string) => core.RenameArgs(Range(old, new, []))
+  assert_equal(['diff', 'HEAD'], R('HEAD', ''))
+  assert_equal(['diff'], R(':0', ''))
+  assert_equal(['diff', '--cached', 'main'], R('main', ':0'))
+  assert_equal(['diff', 'main', 'HEAD'], R('main', 'HEAD'))
+  assert_equal([], R(':0', 'HEAD'))
+enddef
+
+# Quoted names (special characters) are not followed.
+def TestParseRenames()
+  assert_equal({'d/new.txt': 'old.txt', 'b': 'a'}, core.ParseRenames([
+    "M\tkept.txt", "R087\told.txt\td/new.txt", "R100\ta\tb", "D\tgone.txt",
+    "R090\t\"q\\tx\"\tplain"]))
+enddef
+
 # --- NextHunk ---
 
 def TestNextHunk()
@@ -302,6 +321,8 @@ TestParseArgsRanges()
 TestParseArgsErrors()
 TestRangeLabel()
 TestBlobSpec()
+TestRenameArgs()
+TestParseRenames()
 TestNextHunk()
 if !empty(v:errors)
   for e in v:errors

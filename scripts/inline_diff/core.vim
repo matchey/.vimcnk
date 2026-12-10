@@ -309,6 +309,29 @@ export def BlobSpec(rev: string, path: string): string
   return rev == ':0' ? ':0:' .. path : rev .. ':' .. path
 enddef
 
+# `git diff` arguments listing the changes of a parsed range, for rename
+# detection; [] when git has no such form (index against a revision).
+export def RenameArgs(range: dict<any>): list<string>
+  if range.old == ':0'
+    return empty(range.new) ? ['diff'] : []
+  elseif range.new == ':0'
+    return ['diff', '--cached', range.old]
+  endif
+  return ['diff', range.old] + (empty(range.new) ? [] : [range.new])
+enddef
+
+# New path -> old path for the renames in `git diff --name-status` lines
+# (core.quotePath off). Quoted names are skipped.
+export def ParseRenames(lines: list<string>): dict<string>
+  var renames: dict<string> = {}
+  for fields in lines->mapnew((_, l) => split(l, "\t", true))
+    if len(fields) == 3 && fields[0] =~ '^R' && fields[1] !~ '^"' && fields[2] !~ '^"'
+      renames[fields[2]] = fields[1]
+    endif
+  endfor
+  return renames
+enddef
+
 # Line of the count-th hunk start after (dir > 0) or before (dir < 0) lnum.
 # Stops at the last available hunk; returns 0 when there is none.
 export def NextHunk(starts: list<number>, lnum: number, dir: number, count: number): number

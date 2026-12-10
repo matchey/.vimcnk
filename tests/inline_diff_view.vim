@@ -276,6 +276,26 @@ def TestArgumentErrorsOpenNothing()
   assert_equal([''], TabNames())
 enddef
 
+# The old side follows git's rename detection. Runs last: it commits.
+def TestFollowsRenames()
+  Reset()
+  writefile(['r1', 'r2', 'r3', 'r4', 'r5'], repo .. '/ren.txt')
+  Git('add ren.txt')
+  Git('commit -q -m ren')
+  Git('mv ren.txt moved.txt')
+  writefile(['r1', 'r2', 'r3', 'r4', 'R5'], repo .. '/moved.txt')
+  Git('add moved.txt')
+  for args in ['HEAD -- moved.txt', '--cached moved.txt']
+    Reset()
+    execute 'InlineDiffView ' .. args
+    assert_equal(['r1', 'r2', 'r3', 'r4', 'r5', 'R5'], getline(1, '$'), args)
+  endfor
+  Git('commit -q -m moved')
+  Reset()
+  InlineDiffView HEAD^! moved.txt
+  assert_equal(['r1', 'r2', 'r3', 'r4', 'r5', 'R5'], getline(1, '$'))
+enddef
+
 def TestCompletesRevisionsAndFiles()
   const all = getcompletion('InlineDiffView ', 'cmdline')
   assert_true(index(all, 'HEAD') >= 0 && index(all, 'a.py') >= 0, string(all))
@@ -297,6 +317,7 @@ TestRevisionRanges()
 TestOpenRevisionSide()
 TestArgumentErrorsOpenNothing()
 TestCompletesRevisionsAndFiles()
+TestFollowsRenames()
 
 cd /
 delete(repo, 'rf')

@@ -101,7 +101,8 @@ Old/new line numbers are shown in front of each line. `]c` / `[c` jump between
 hunks, `<CR>` edits the file at that line, at the same screen row (a
 revision or the index opens read-only through vim-fugitive; `<C-^>` returns
 to the same view), and `q` closes the tab.
-A file missing from one side is shown as entirely added or deleted. Opening
+A renamed file is compared with its old path (git's rename detection), and a
+file missing from one side is shown as entirely added or deleted. Opening
 more files than `'tabpagemax'` is refused.
 
 Added and changed lines get a full-line background (through a sign, so the

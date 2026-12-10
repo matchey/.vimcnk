@@ -477,8 +477,22 @@ def HasNew(range: dict<any>, target: dict<any>, abs: string): bool
     : HasBlob(target.root, core.BlobSpec(range.new, target.path))
 enddef
 
+# New path -> old path for the range's renames in the repository at root,
+# memoized in cache (one `git diff` per repository and command).
+def Renames(range: dict<any>, root: string, cache: dict<dict<string>>): dict<string>
+  if !has_key(cache, root)
+    const args = core.RenameArgs(range)
+    cache[root] = empty(args) ? {} : core.ParseRenames(systemlist('git -C '
+      .. shellescape(root) .. ' -c core.quotePath=false ' .. args[0]
+      .. ' -M --name-status --no-color --no-ext-diff '
+      .. args[1 :]->mapnew((_, a) => shellescape(a))->join(' ')))
+  endif
+  return cache[root]
+enddef
+
 # Open the unified diff of one file in a new tab; returns success.
-def OpenView(range: dict<any>, label: string, file: string): bool
+def OpenView(range: dict<any>, label: string, file: string,
+    renames: dict<dict<string>>): bool
   const abs = resolve(fnamemodify(file, ':p'))
   if isdirectory(abs)
     Error('not a file: ' .. file)
@@ -489,11 +503,13 @@ def OpenView(range: dict<any>, label: string, file: string): bool
     Error(target.error .. ': ' .. file)
     return false
   endif
-  if !HasNew(range, target, abs) && !InRev(target)
+  const base = target->extendnew({spec: core.BlobSpec(range.old,
+    get(Renames(range, target.root, renames), target.path, target.path))})
+  if !HasNew(range, target, abs) && !InRev(base)
     Error('not found in ' .. label .. ': ' .. file)
     return false
   endif
-  const read = [ReadBase(target), ReadNew(range, target, abs)]
+  const read = [ReadBase(base), ReadNew(range, target, abs)]
   const failed = read->copy()->filter((_, r) => type(r) == v:t_string)
   if !empty(failed)
     Error(failed[0])
@@ -655,8 +671,9 @@ def View(args: list<string>)
     range = parsed->extendnew({old: trim(base.out)})
   endif
   var first = 0
+  var renames: dict<dict<string>> = {}
   for path in parsed.paths
-    if OpenView(range, core.RangeLabel(parsed), path) && first == 0
+    if OpenView(range, core.RangeLabel(parsed), path, renames) && first == 0
       first = tabpagenr()
     endif
   endfor
