@@ -77,6 +77,7 @@ It is display only.
 
 - `:InlineDiff` toggles the view against `HEAD`.
 - `:InlineDiff {rev}` enables it or switches the base; `:0` is the index.
+  `<Tab>` completes branches, tags, `HEAD`, `HEAD~`, and `:0`.
 - `:InlineDiffOff` disables it.
 - `]c` / `[c` jump between hunks while enabled (built-in behavior in diff mode).
 

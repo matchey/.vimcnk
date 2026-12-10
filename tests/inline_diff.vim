@@ -218,6 +218,17 @@ def TestHunkJump()
   edit!
 enddef
 
+def TestCompletesRevisions()
+  Git('branch feature/x')
+  Git('tag v1')
+  Open('a.txt')
+  assert_equal(['feature/x'], getcompletion('InlineDiff fe', 'cmdline'))
+  const all = getcompletion('InlineDiff ', 'cmdline')
+  for rev in ['HEAD', 'HEAD~', ':0', 'feature/x', 'v1']
+    assert_true(index(all, rev) >= 0, rev .. ' in ' .. string(all))
+  endfor
+enddef
+
 def TestWipeoutDisables()
   const buf = Open('a.txt')
   InlineDiff
@@ -239,6 +250,7 @@ TestOutsideGitIsRejected()
 TestToggleOffCleansUp()
 TestReloadKeepsView()
 TestHunkJump()
+TestCompletesRevisions()
 TestWipeoutDisables()
 
 delete(repo, 'rf')

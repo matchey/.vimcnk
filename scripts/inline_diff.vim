@@ -266,5 +266,16 @@ augroup InlineDiff
   autocmd VimLeavePre * keys(states)->map((_, k) => Disable(str2nr(k)))
 augroup END
 
-command! -nargs=? InlineDiff Toggle(<q-args>)
+# Revisions for completion: common specials plus branches and tags of the
+# current file's repository (or the cwd when the buffer has no file).
+def CompleteRev(lead: string, _line: string, _pos: number): list<string>
+  const file = expand('%:p')
+  const dir = empty(file) ? getcwd() : fnamemodify(file, ':h')
+  const refs = systemlist('git -C ' .. shellescape(dir)
+    .. ' for-each-ref --format=''%(refname:short)'' refs/heads refs/remotes refs/tags')
+  const names = ['HEAD', 'HEAD~', ':0'] + (v:shell_error == 0 ? refs : [])
+  return names->copy()->filter((_, n) => stridx(n, lead) == 0)
+enddef
+
+command! -nargs=? -complete=customlist,CompleteRev InlineDiff Toggle(<q-args>)
 command! -bar InlineDiffOff Disable(bufnr('%'))
