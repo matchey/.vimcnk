@@ -88,11 +88,13 @@ syntax highlighting; use `:InlineDiffView` for that.
 
 `:InlineDiffView [rev] [--] path...` opens a read-only unified diff of each
 file in its own tab (arguments as in `git diff`; `rev` defaults to `HEAD`).
-Both old and new lines keep syntax highlighting, and old/new line numbers
-are shown in front of each line. `]c` / `[c` jump between hunks, `<CR>`
-edits the file at that line, at the same screen row (`<C-^>` returns to the
-same view), and `q` closes the tab. A file missing from the work tree is
-shown as entirely deleted. Opening more files than `'tabpagemax'` is refused.
+Old and new lines are syntax highlighted from their own version of the file,
+so an edit such as an unclosed string on one side does not affect the other.
+Old/new line numbers are shown in front of each line. `]c` / `[c` jump between
+hunks, `<CR>` edits the file at that line, at the same screen row (`<C-^>`
+returns to the same view), and `q` closes the tab. A file missing from the
+work tree is shown as entirely deleted. Opening more files than
+`'tabpagemax'` is refused.
 
 Added and changed lines get a full-line background (through a sign, so the
 sign column opens while there are changes); changed words are emphasized.

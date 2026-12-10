@@ -190,6 +190,22 @@ export def BuildUnified(old: list<string>, new: list<string>,
   return u
 enddef
 
+# Merge per-byte syntax IDs into runs {col, len, id}; ID 0 (none) is skipped.
+export def SyntaxRuns(ids: list<number>): list<dict<number>>
+  var runs: list<dict<number>> = []
+  for k in range(len(ids))
+    if ids[k] == 0
+      continue
+    endif
+    if !empty(runs) && runs[-1].id == ids[k] && runs[-1].col + runs[-1].len == k + 1
+      runs[-1].len += 1
+    else
+      runs->add({col: k + 1, len: 1, id: ids[k]})
+    endif
+  endfor
+  return runs
+enddef
+
 # Parse `[REV] [--] path...` like git diff. Without `--`, the first argument
 # is the revision when is_rev() accepts it; is_path() detects ambiguity.
 # Returns {rev, paths} or {error}.

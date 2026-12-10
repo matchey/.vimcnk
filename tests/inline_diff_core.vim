@@ -180,6 +180,13 @@ def TestUnifiedMissingSides()
   assert_equal([['same', 1, 1]], RowList(Unified(['p'], ['p'])))
 enddef
 
+def TestSyntaxRuns()
+  assert_equal([{col: 1, len: 2, id: 7}, {col: 4, len: 1, id: 9}],
+    core.SyntaxRuns([7, 7, 0, 9]))
+  assert_equal([], core.SyntaxRuns([0, 0]))
+  assert_equal([], core.SyntaxRuns([]))
+enddef
+
 # --- ParseArgs ---
 
 def Parse(args: list<string>): dict<any>
@@ -238,6 +245,7 @@ TestExpandTabsUsesDisplayColumns()
 TestUnifiedChangeShowsOldThenNew()
 TestUnifiedInsertAndDelete()
 TestUnifiedMissingSides()
+TestSyntaxRuns()
 TestDisplayLinesFillEmptyLines()
 TestParseArgs()
 TestParseArgsErrors()

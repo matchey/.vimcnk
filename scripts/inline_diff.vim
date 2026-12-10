@@ -349,6 +349,43 @@ def DetectFiletype(path: string): string
   return ft
 enddef
 
+# Syntax runs {col, len, group} for the wanted lines of a file, highlighted
+# in a temporary buffer so that only that file's own lines affect its state.
+def SideSyntax(lines: list<string>, syntax: string, lnums: list<number>): dict<list<dict<any>>>
+  var result: dict<list<dict<any>>> = {}
+  if syntax == '' || empty(lnums)
+    return result
+  endif
+  const view = bufnr('%')
+  const tmp = bufadd('')
+  bufload(tmp)
+  setbufvar(tmp, '&buftype', 'nofile')
+  setbufvar(tmp, '&swapfile', false)
+  setbufline(tmp, 1, lines)
+  noautocmd execute 'silent keepalt keepjumps buffer ' .. tmp
+  try
+    &l:syntax = syntax
+    for l in lnums
+      const ids = range(1, strlen(lines[l - 1]))->map((_, c) => synID(l, c, true))
+      result[string(l)] = core.SyntaxRuns(ids)
+        ->mapnew((_, r) => ({col: r.col, len: r.len, group: synIDattr(r.id, 'name')}))
+    endfor
+  finally
+    noautocmd execute 'silent keepalt keepjumps buffer ' .. view
+    execute 'silent bwipeout! ' .. tmp
+  endtry
+  return result
+enddef
+
+def SyntaxType(group: string): string
+  const name = 'inline_diff_syn_' .. group
+  if empty(prop_type_get(name))
+    # Below the changed-word props, which add only a background.
+    prop_type_add(name, {highlight: group, priority: -1})
+  endif
+  return name
+enddef
+
 def GutterDigits(rows: list<dict<any>>): number
   return len(string(max([1] + rows->mapnew((_, r) => max([r.old_lnum, r.new_lnum])))))
 enddef
@@ -359,8 +396,21 @@ def GutterText(row: dict<any>, width: number): string
   return Num(row.old_lnum) .. ' ' .. Num(row.new_lnum) .. ' ' .. mark .. ' '
 enddef
 
-def DecorateView(u: dict<any>)
+def DecorateView(u: dict<any>, old: list<string>, new: list<string>, syntax: string)
   const bufnr = bufnr('%')
+  const old_syn = SideSyntax(old, syntax, u.rows->copy()
+    ->filter((_, r) => r.kind == 'delete')->map((_, r) => r.old_lnum))
+  const new_syn = SideSyntax(new, syntax, u.rows->copy()
+    ->filter((_, r) => r.kind != 'delete')->map((_, r) => r.new_lnum))
+  for lnum in range(1, len(u.rows))
+    const row = u.rows[lnum - 1]
+    const runs = row.kind == 'delete'
+      ? get(old_syn, string(row.old_lnum), [])
+      : get(new_syn, string(row.new_lnum), [])
+    for r in runs
+      prop_add(lnum, r.col, {type: SyntaxType(r.group), length: r.len})
+    endfor
+  endfor
   const width = GutterDigits(u.rows)
   for lnum in range(1, len(u.rows))
     const row = u.rows[lnum - 1]
@@ -422,8 +472,7 @@ def OpenView(rev: string, file: string): bool
   execute 'silent file ' .. fnameescape(name)
   setline(1, core.DisplayLines(u.lines))
   setlocal nomodifiable nomodified
-  &l:syntax = DetectFiletype(abs)
-  DecorateView(u)
+  DecorateView(u, old, new, DetectFiletype(abs))
   b:inline_diff_view = {path: abs, rows: u.rows, hunk_starts: u.hunk_starts,
     pads: core.PadLines(u.lines, u.rows),
     gutter: strdisplaywidth(GutterText({kind: 'same', old_lnum: 0, new_lnum: 0},

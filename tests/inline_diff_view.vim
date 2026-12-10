@@ -72,17 +72,39 @@ def TestOpensOneTabPerPath()
   assert_equal(['inlinediff://HEAD/a.py', 'inlinediff://HEAD/b.txt'], TabNames())
   tabfirst
   assert_equal(['import os', 'x = 1', 'x = 10', 'y = 2', 'z = 3'], getline(1, '$'))
-  assert_equal(['nofile', false, 'python', ''], [&buftype, &modifiable, &syntax, &filetype])
+  assert_equal(['nofile', false, '', ''], [&buftype, &modifiable, &syntax, &filetype])
   assert_equal(['1   - ', '2   - ', '  1 + ', '3 2   ', '  3 + '], Gutter())
   assert_equal([[1, 'InlineDiffViewDelete'], [2, 'InlineDiffViewDelete'],
     [3, 'InlineDiffViewAdd'], [5, 'InlineDiffViewAdd']], LineBg())
   assert_equal([1, 1], ['inline_diff_text', 'inline_diff_delete_text']
     ->map((_, t) => prop_type_get(t).override))
   # Changed words: the first removed line pairs with the first added line.
-  const Words = (lnum: number) => prop_list(lnum)->filter((_, p) => !has_key(p, 'text'))
+  const Words = (lnum: number) => prop_list(lnum)
+    ->filter((_, p) => !has_key(p, 'text') && p.type !~ '^inline_diff_syn_')
     ->map((_, p) => p.type)->uniq()
   assert_equal([['inline_diff_delete_text'], [], ['inline_diff_text']],
     [Words(1), Words(2), Words(3)])
+enddef
+
+def Syn(lnum: number, col: number): list<string>
+  return prop_list(lnum)
+    ->filter((_, p) => p.type =~ '^inline_diff_syn_' && p.col <= col && col < p.col + p.length)
+    ->map((_, p) => p.type)
+enddef
+
+# Each side is highlighted from its own file: an unterminated string on a
+# deleted line must not leak into the following lines.
+def TestSyntaxFromEachSide()
+  Reset()
+  writefile(['s = """', 'n = 2', '"""'], repo .. '/syn.py')
+  Git('add syn.py')
+  writefile(['s = 1', 'n = 2'], repo .. '/syn.py')
+  InlineDiffView :0 syn.py
+  assert_equal(['s = """', 's = 1', 'n = 2', '"""'], getline(1, '$'))
+  assert_equal(['inline_diff_syn_pythonTripleQuotes'], Syn(1, 5))
+  assert_equal(['inline_diff_syn_pythonNumber'], Syn(2, 5))
+  assert_equal(['inline_diff_syn_pythonNumber'], Syn(3, 5))
+  Git('rm -qf syn.py')
 enddef
 
 def TestHunkJumpAndOpen()
@@ -216,6 +238,7 @@ enddef
 
 SetUpRepo()
 TestOpensOneTabPerPath()
+TestSyntaxFromEachSide()
 TestHunkJumpAndOpen()
 TestCloseWithQ()
 TestMissingSides()
