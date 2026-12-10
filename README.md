@@ -85,13 +85,13 @@ again after committing or staging. A file absent from the revision is shown
 as entirely added. Deleted lines cannot be selected or yanked and have no
 syntax highlighting.
 
-Options: `g:inline_diff_debounce` (ms, default `200`),
-`g:inline_diff_max_tokens` (word diff limit per line, default `200`), and
+Options: `g:inline_diff_debounce` (ms, default `200`) and
 `g:inline_diff_sign_priority` (default `10`). Highlight groups
 `InlineDiffAdd`, `InlineDiffChange`, `InlineDiffText`, and `InlineDiffDelete`
 link to the corresponding `Diff*` groups.
 
-Requires Vim 9.0 with `+textprop` and `+job`. Tests:
+Requires Vim 9.1 or later (builtin `diff()`) with `+textprop`; the command is
+not defined on older Vim. Tests:
 
 ```sh
 vim -Nu NONE -i NONE -n -es -S tests/inline_diff_core.vim

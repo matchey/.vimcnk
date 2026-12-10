@@ -11,11 +11,14 @@ if exists('g:loaded_inline_diff')
   finish
 endif
 g:loaded_inline_diff = 1
+# Requires the builtin diff() (Vim 9.1.0071+).
+if !exists('*diff')
+  finish
+endif
 
 import './inline_diff/core.vim' as core
 
 g:inline_diff_debounce = get(g:, 'inline_diff_debounce', 200)
-g:inline_diff_max_tokens = get(g:, 'inline_diff_max_tokens', 200)
 g:inline_diff_sign_priority = get(g:, 'inline_diff_sign_priority', 10)
 
 const PROP_DELETE = 'inline_diff_delete'
@@ -90,6 +93,23 @@ def Resolve(bufnr: number, rev: string): dict<any>
   return {root: root, spec: rev .. ':' .. path}
 enddef
 
+# Lines of the file at the target revision ([] when absent there), or an
+# error message.
+def ReadBase(target: dict<any>, bufnr: number): any
+  if !Git(target.root, 'cat-file -e ' .. shellescape(target.spec)).ok
+    return []
+  endif
+  const lines = systemlist('git -C ' .. shellescape(target.root) .. ' cat-file -p '
+    .. shellescape(target.spec))
+  if v:shell_error != 0
+    return 'cannot read ' .. target.spec
+  endif
+  # Buffer lines of a 'dos' file have no CR; match them.
+  return getbufvar(bufnr, '&fileformat') == 'dos'
+    ? lines->mapnew((_, l) => substitute(l, '\r$', '', ''))
+    : lines
+enddef
+
 def ClearMarks(bufnr: number)
   if !bufloaded(bufnr)
     return
@@ -115,32 +135,7 @@ def Apply(state: dict<any>, view: dict<any>)
 enddef
 
 def ViewOptions(bufnr: number): dict<any>
-  return {tabstop: getbufvar(bufnr, '&tabstop'), max_tokens: g:inline_diff_max_tokens}
-enddef
-
-def Finish(state: dict<any>, tick: number, out: list<string>, code: number)
-  if get(states, string(state.bufnr), {}) isnot state || !bufloaded(state.bufnr)
-    return
-  endif
-  # A newer edit has scheduled another refresh; line numbers may be stale.
-  if getbufvar(state.bufnr, 'changedtick') != tick
-    return
-  endif
-  # git diff --no-index exits 1 when the files differ.
-  if code > 1
-    Error('git diff failed: ' .. join(out, ' '))
-    return
-  endif
-  Apply(state, core.BuildView(core.ParseUnifiedDiff(out), ViewOptions(state.bufnr)))
-enddef
-
-def StopJob(state: dict<any>)
-  if job_status(state.job) == 'run'
-    job_stop(state.job)
-  endif
-  state.job = null_job
-  # Invalidate callbacks of the stopped job.
-  state.job_id += 1
+  return {tabstop: getbufvar(bufnr, '&tabstop')}
 enddef
 
 def Refresh(state: dict<any>)
@@ -150,45 +145,9 @@ def Refresh(state: dict<any>)
     return
   endif
   const lines = getbufline(bufnr, 1, '$')
-  if !state.base_exists
-    Apply(state, core.BuildView(core.AllAddedHunks(lines), ViewOptions(bufnr)))
-    return
-  endif
-  const no_eol = !getbufvar(bufnr, '&endofline') && !getbufvar(bufnr, '&fixendofline')
-  writefile(lines, state.cur, no_eol ? 'b' : '')
-  StopJob(state)
-  const tick = getbufvar(bufnr, 'changedtick')
-  const job_id = state.job_id
-  var out: list<string> = []
-  var closed = false
-  var code = -1
-  # Output is complete only after both the channel is closed and the job has
-  # exited; either callback may come first.
-  const Done = () => {
-    if !closed || code < 0 || state.job_id != job_id
-      return
-    endif
-    state.job = null_job
-    Finish(state, tick, out, code)
-  }
-  state.job = job_start([
-    'git', 'diff', '--no-index', '--no-color', '--no-ext-diff', '--no-textconv',
-    '--ignore-cr-at-eol', '-U0', '--', state.base, state.cur,
-  ], {
-    in_io: 'null',
-    err_io: 'out',
-    out_cb: (_, msg) => {
-      out->add(msg)
-    },
-    close_cb: (_) => {
-      closed = true
-      Done()
-    },
-    exit_cb: (_, status) => {
-      code = status
-      Done()
-    },
-  })
+  const hunks = core.HunksFromIndices(state.base, lines,
+    diff(state.base, lines, {output: 'indices'}))
+  Apply(state, core.BuildView(hunks, ViewOptions(bufnr)))
 enddef
 
 def Schedule(bufnr: number)
@@ -250,10 +209,7 @@ export def Disable(bufnr: number)
   if state.timer != 0
     timer_stop(state.timer)
   endif
-  StopJob(state)
   ClearMarks(bufnr)
-  delete(state.base)
-  delete(state.cur)
   execute 'autocmd! InlineDiffBuffer * <buffer=' .. bufnr .. '>'
   RestoreMaps(state)
 enddef
@@ -265,21 +221,14 @@ def Enable(bufnr: number, rev: string)
     Error(target.error)
     return
   endif
-  DefineTypes()
-  const base = tempname()
-  const exists = Git(target.root, 'cat-file -e ' .. shellescape(target.spec)).ok
-  if exists
-    const show = Git(target.root, 'cat-file -p ' .. shellescape(target.spec)
-      .. ' > ' .. shellescape(base))
-    if !show.ok
-      delete(base)
-      Error('cannot read ' .. target.spec .. ': ' .. trim(show.out))
-      return
-    endif
+  const base = ReadBase(target, bufnr)
+  if type(base) == v:t_string
+    Error(base)
+    return
   endif
+  DefineTypes()
   var state = {
-    bufnr: bufnr, rev: rev, base: base, cur: tempname(), base_exists: exists,
-    timer: 0, job: null_job, job_id: 0, hunk_starts: [], saved_maps: {},
+    bufnr: bufnr, rev: rev, base: base, timer: 0, hunk_starts: [], saved_maps: {},
   }
   states[string(bufnr)] = state
   augroup InlineDiffBuffer
@@ -308,13 +257,7 @@ enddef
 
 export def IsPending(bufnr: number): bool
   const state = get(states, string(bufnr), {})
-  return !empty(state) && (state.timer != 0 || state.job != null_job)
-enddef
-
-# [base, current] temp file paths, for tests.
-export def TempFiles(bufnr: number): list<string>
-  const state = get(states, string(bufnr), {})
-  return empty(state) ? [] : [state.base, state.cur]
+  return !empty(state) && state.timer != 0
 enddef
 
 augroup InlineDiff

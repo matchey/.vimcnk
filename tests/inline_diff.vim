@@ -1,5 +1,6 @@
 vim9script
 # Integration tests for :InlineDiff using a temporary git repository.
+# Requires Vim 9.1+ (builtin diff()).
 #   vim -Nu NONE -i NONE -n -es -S tests/inline_diff.vim
 
 set nocompatible hidden
@@ -176,13 +177,10 @@ def TestToggleOffCleansUp()
   setline(1, 'ONE')
   InlineDiff
   Wait(buf)
-  const files = inline_diff.TempFiles(buf)
-  assert_true(filereadable(files[0]))
   InlineDiff
   assert_false(inline_diff.IsEnabled(buf))
   assert_equal([], Signs(buf))
   assert_equal([], Virt(buf))
-  assert_equal([0, 0], files->mapnew((_, f) => filereadable(f)))
   assert_equal('', maparg(']c', 'n'))
   # Disabling again is a no-op.
   InlineDiffOff
@@ -224,11 +222,9 @@ def TestWipeoutDisables()
   const buf = Open('a.txt')
   InlineDiff
   Wait(buf)
-  const files = inline_diff.TempFiles(buf)
   enew
   execute 'bwipeout! ' .. buf
   assert_false(inline_diff.IsEnabled(buf))
-  assert_equal([0, 0], files->mapnew((_, f) => filereadable(f)))
 enddef
 
 SetUpRepo()
