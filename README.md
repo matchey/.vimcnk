@@ -92,13 +92,17 @@ colour after the padding.
 
 `:InlineDiffView [rev] [--] path...` opens a read-only unified diff of each
 file in its own tab (arguments as in `git diff`; `rev` defaults to `HEAD`).
+Instead of the work tree, the new side can be a revision (`A B`, `A..B`,
+`A...B` from the merge base, `C^!` for a commit's own changes) or the index
+(`--cached [rev]`).
 Old and new lines are syntax highlighted from their own version of the file,
 so an edit such as an unclosed string on one side does not affect the other.
 Old/new line numbers are shown in front of each line. `]c` / `[c` jump between
-hunks, `<CR>` edits the file at that line, at the same screen row (`<C-^>`
-returns to the same view), and `q` closes the tab. A file missing from the
-work tree is shown as entirely deleted. Opening more files than
-`'tabpagemax'` is refused.
+hunks, `<CR>` edits the file at that line, at the same screen row (a
+revision or the index opens read-only through vim-fugitive; `<C-^>` returns
+to the same view), and `q` closes the tab.
+A file missing from one side is shown as entirely added or deleted. Opening
+more files than `'tabpagemax'` is refused.
 
 Added and changed lines get a full-line background (through a sign, so the
 sign column opens while there are changes); changed words are emphasized.

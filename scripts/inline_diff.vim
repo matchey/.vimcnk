@@ -137,18 +137,26 @@ def IsRev(dir: string, rev: string): bool
 enddef
 
 def InRev(target: dict<any>): bool
-  return Git(target.root, 'cat-file -e ' .. shellescape(target.spec)).ok
+  return HasBlob(target.root, target.spec)
+enddef
+
+def HasBlob(root: string, spec: string): bool
+  return Git(root, 'cat-file -e ' .. shellescape(spec)).ok
 enddef
 
 # Lines of the file at the target revision ([] when absent there), or an
 # error message.
 def ReadBase(target: dict<any>): any
-  if !InRev(target)
+  return ReadBlob(target.root, target.spec)
+enddef
+
+def ReadBlob(root: string, spec: string): any
+  if !HasBlob(root, spec)
     return []
   endif
-  const lines = systemlist('git -C ' .. shellescape(target.root) .. ' cat-file -p '
-    .. shellescape(target.spec))
-  return v:shell_error == 0 ? lines : 'cannot read ' .. target.spec
+  const lines = systemlist('git -C ' .. shellescape(root) .. ' cat-file -p '
+    .. shellescape(spec))
+  return v:shell_error == 0 ? lines : 'cannot read ' .. spec
 enddef
 
 def StripCR(lines: list<string>): list<string>
@@ -455,34 +463,48 @@ def ReusableWindow(): bool
     && line('$') == 1 && getline(1) == ''
 enddef
 
+# Lines of the new side ([] when absent) or an error message: the work tree
+# file, or the blob at range.new.
+def ReadNew(range: dict<any>, target: dict<any>, abs: string): any
+  if !empty(range.new)
+    return ReadBlob(target.root, core.BlobSpec(range.new, target.path))
+  endif
+  return filereadable(abs) ? readfile(abs) : []
+enddef
+
+def HasNew(range: dict<any>, target: dict<any>, abs: string): bool
+  return empty(range.new) ? filereadable(abs) == 1
+    : HasBlob(target.root, core.BlobSpec(range.new, target.path))
+enddef
+
 # Open the unified diff of one file in a new tab; returns success.
-def OpenView(rev: string, file: string): bool
+def OpenView(range: dict<any>, label: string, file: string): bool
   const abs = resolve(fnamemodify(file, ':p'))
   if isdirectory(abs)
     Error('not a file: ' .. file)
     return false
   endif
-  const target = ResolvePath(abs, rev)
+  const target = ResolvePath(abs, range.old)
   if has_key(target, 'error')
     Error(target.error .. ': ' .. file)
     return false
   endif
-  const exists = filereadable(abs) == 1
-  if !exists && !InRev(target)
-    Error('not found in the work tree or ' .. rev .. ': ' .. file)
+  if !HasNew(range, target, abs) && !InRev(target)
+    Error('not found in ' .. label .. ': ' .. file)
     return false
   endif
-  const read = ReadBase(target)
-  if type(read) == v:t_string
-    Error(read)
+  const read = [ReadBase(target), ReadNew(range, target, abs)]
+  const failed = read->copy()->filter((_, r) => type(r) == v:t_string)
+  if !empty(failed)
+    Error(failed[0])
     return false
   endif
-  const old = StripCR(read)
-  const new = exists ? StripCR(readfile(abs)) : []
+  const old = StripCR(read[0])
+  const new = StripCR(read[1])
   const u = core.BuildUnified(old, new,
     core.HunksFromIndices(old, new, diff(old, new, {output: 'indices'})))
 
-  const name = 'inlinediff://' .. rev .. '/' .. target.path
+  const name = 'inlinediff://' .. label .. '/' .. target.path
   if bufexists(name)
     execute 'silent bwipeout! ' .. bufnr(name)
   endif
@@ -498,8 +520,8 @@ def OpenView(rev: string, file: string): bool
   setline(1, core.DisplayLines(u.lines))
   setlocal nomodifiable nomodified
   DecorateView(u, old, new, DetectFiletype(abs))
-  b:inline_diff_view = {path: abs, rows: u.rows, hunk_starts: u.hunk_starts,
-    pads: core.PadLines(u.lines, u.rows),
+  b:inline_diff_view = {path: abs, root: target.root, rel: target.path, new: range.new,
+    rows: u.rows, hunk_starts: u.hunk_starts, pads: core.PadLines(u.lines, u.rows),
     gutter: strdisplaywidth(GutterText({kind: 'same', old_lnum: 0, new_lnum: 0},
       GutterDigits(u.rows)))}
   ApplyWindow()
@@ -555,12 +577,13 @@ def ViewJump(dir: number, count: number)
   endif
 enddef
 
-# Edit the source file at the cursor row's new line; deleted rows use the
-# next remaining line (or the previous one at the end).
+# Edit the new side at the cursor row's new line; deleted rows use the next
+# remaining line (or the previous one at the end). A revision side opens
+# read-only through fugitive.
 def ViewOpen()
   const view = b:inline_diff_view
-  if !filereadable(view.path)
-    Error('file does not exist: ' .. view.path)
+  const file = OpenTarget(view)
+  if empty(file)
     return
   endif
   var nums = view.rows->mapnew((_, r) => r.new_lnum)
@@ -572,8 +595,33 @@ def ViewOpen()
   # and let <C-^> return to this exact view.
   const row = line('.') - line('w0')
   w:inline_diff_return = {bufnr: bufnr(), view: winsaveview()}
-  execute 'edit +' .. lnum .. ' ' .. fnameescape(view.path)
+  execute 'edit +' .. lnum .. ' ' .. fnameescape(file)
   winrestview({topline: max([1, lnum - row])})
+  if !empty(view.new)
+    # Fugitive's index buffers are writable and would stage on :write.
+    setlocal nomodifiable
+  endif
+enddef
+
+# File name to edit for the view's new side, or '' after reporting an error.
+def OpenTarget(view: dict<any>): string
+  if empty(view.new)
+    if !filereadable(view.path)
+      Error('file does not exist: ' .. view.path)
+      return ''
+    endif
+    return view.path
+  endif
+  const spec = core.BlobSpec(view.new, view.rel)
+  if !HasBlob(view.root, spec)
+    Error('file does not exist: ' .. spec)
+    return ''
+  endif
+  if !exists('*g:FugitiveFind')
+    Error('vim-fugitive is required to open ' .. spec)
+    return ''
+  endif
+  return g:FugitiveFind(spec, g:FugitiveExtractGitDir(view.root))
 enddef
 
 def ViewClose()
@@ -596,9 +644,19 @@ def View(args: list<string>)
     return
   endif
   DefineViewTypes()
+  var range = parsed
+  if parsed.merge_base
+    const base = Git(getcwd(), 'merge-base ' .. shellescape(parsed.old) .. ' '
+      .. shellescape(parsed.new))
+    if !base.ok
+      Error('no merge base: ' .. core.RangeLabel(parsed))
+      return
+    endif
+    range = parsed->extendnew({old: trim(base.out)})
+  endif
   var first = 0
   for path in parsed.paths
-    if OpenView(parsed.rev, path) && first == 0
+    if OpenView(range, core.RangeLabel(parsed), path) && first == 0
       first = tabpagenr()
     endif
   endfor

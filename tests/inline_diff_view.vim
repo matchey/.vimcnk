@@ -8,6 +8,11 @@ syntax on
 
 import '../scripts/inline_diff.vim'
 
+# Fugitive opens revision sides read-only.
+execute 'set runtimepath+=' .. fnameescape(fnamemodify(resolve(expand('<sfile>:p')), ':h:h')
+  .. '/rc/plugins/repos/github.com/tpope/vim-fugitive')
+runtime plugin/fugitive.vim
+
 const repo = resolve(tempname())
 
 def Sh(cmd: string): string
@@ -219,6 +224,47 @@ def TestRevisionSeparatorAndRefresh()
   writefile(['x = 10', 'y = 2', 'z = 3'], repo .. '/a.py')
 enddef
 
+def TestRevisionRanges()
+  Reset()
+  const committed = ['import os', 'x = 1', 'y = 2']
+  for [args, name] in [['HEAD~ HEAD', 'HEAD~..HEAD'], ['HEAD~..HEAD', 'HEAD~..HEAD'],
+      ['HEAD^!', 'HEAD^..HEAD'], ['HEAD~...HEAD', 'HEAD~...HEAD']]
+    Reset()
+    execute 'InlineDiffView ' .. args .. ' -- a.py'
+    assert_equal(['inlinediff://' .. name .. '/a.py'], TabNames(), args)
+    assert_equal(committed, getline(1, '$'), args)
+    assert_equal(['1 1   ', '2 2   ', '  3 + '], Gutter(), args)
+  endfor
+  # Neither revision has the file.
+  Reset()
+  silent! InlineDiffView HEAD~ HEAD -- new.txt
+  assert_equal([''], TabNames())
+enddef
+
+def Fugitive(spec: string): string
+  return g:FugitiveFind(spec, g:FugitiveExtractGitDir(repo))
+enddef
+
+# A revision side opens read-only through fugitive. (Fugitive drops a line
+# when reading under -es, so the cursor line is checked interactively.)
+def TestOpenRevisionSide()
+  Reset()
+  InlineDiffView HEAD~ HEAD -- a.py
+  cursor(3, 1)
+  execute "normal \<CR>"
+  assert_equal([Fugitive('HEAD:a.py'), false], [bufname(), &modifiable])
+  execute "normal \<C-o>"
+  assert_equal('inlinediff://HEAD~..HEAD/a.py', bufname())
+  Reset()
+  Git('add b.txt')
+  InlineDiffView --cached b.txt
+  assert_equal(['inlinediff://HEAD..:0/b.txt'], TabNames())
+  assert_equal(['b', 'B'], getline(1, '$'))
+  execute "normal \<CR>"
+  assert_equal([Fugitive(':0:b.txt'), false], [bufname(), &modifiable])
+  Git('reset -q b.txt')
+enddef
+
 def TestArgumentErrorsOpenNothing()
   Reset()
   silent! InlineDiffView HEAD
@@ -247,6 +293,8 @@ TestPaddingHiddenFromTrailingSpaceMatch()
 TestWrapIndentedPastGutter()
 TestOpenKeepsScreenRow()
 TestRevisionSeparatorAndRefresh()
+TestRevisionRanges()
+TestOpenRevisionSide()
 TestArgumentErrorsOpenNothing()
 TestCompletesRevisionsAndFiles()
 

@@ -207,18 +207,35 @@ enddef
 # --- ParseArgs ---
 
 def Parse(args: list<string>): dict<any>
-  const revs = ['HEAD', 'main', 'both']
+  const revs = ['HEAD', 'main', 'both', 'main^', ':0']
   const paths = ['a.txt', 'dir', 'both']
   return core.ParseArgs(args, (s) => index(revs, s) >= 0, (s) => index(paths, s) >= 0)
 enddef
 
+def Range(old: string, new: string, paths: list<string>, merge_base = false): dict<any>
+  return {old: old, new: new, merge_base: merge_base, paths: paths}
+enddef
+
 def TestParseArgs()
-  assert_equal({rev: 'HEAD', paths: ['a.txt', 'gone.txt']}, Parse(['a.txt', 'gone.txt']))
-  assert_equal({rev: 'main', paths: ['a.txt']}, Parse(['main', 'a.txt']))
-  assert_equal({rev: 'main', paths: ['main']}, Parse(['main', '--', 'main']))
-  assert_equal({rev: 'HEAD', paths: ['both']}, Parse(['--', 'both']))
+  assert_equal(Range('HEAD', '', ['a.txt', 'gone.txt']), Parse(['a.txt', 'gone.txt']))
+  assert_equal(Range('main', '', ['a.txt']), Parse(['main', 'a.txt']))
+  assert_equal(Range('main', '', ['main']), Parse(['main', '--', 'main']))
+  assert_equal(Range('HEAD', '', ['both']), Parse(['--', 'both']))
   # A deleted file that is not a revision is still a path.
-  assert_equal({rev: 'HEAD', paths: ['gone.txt']}, Parse(['gone.txt']))
+  assert_equal(Range('HEAD', '', ['gone.txt']), Parse(['gone.txt']))
+  assert_equal(Range(':0', '', ['a.txt']), Parse([':0', 'a.txt']))
+enddef
+
+# The forms of `git diff` that compare two revisions; '' is the work tree.
+def TestParseArgsRanges()
+  assert_equal(Range('main', 'HEAD', ['a.txt']), Parse(['main', 'HEAD', 'a.txt']))
+  assert_equal(Range('main', 'HEAD', ['a.txt']), Parse(['main..HEAD', '--', 'a.txt']))
+  assert_equal(Range('main', 'HEAD', ['a.txt']), Parse(['main..', 'a.txt']))
+  assert_equal(Range('HEAD', 'main', ['a.txt']), Parse(['..main', 'a.txt']))
+  assert_equal(Range('main', 'HEAD', ['a.txt'], true), Parse(['main...', 'a.txt']))
+  assert_equal(Range('main^', 'main', ['a.txt']), Parse(['main^!', 'a.txt']))
+  assert_equal(Range('HEAD', ':0', ['a.txt']), Parse(['--cached', 'a.txt']))
+  assert_equal(Range('main', ':0', ['a.txt']), Parse(['--staged', 'main', '--', 'a.txt']))
 enddef
 
 def TestParseArgsErrors()
@@ -226,7 +243,22 @@ def TestParseArgsErrors()
   assert_match('no path', Parse(['main']).error)
   assert_match('no path', Parse([]).error)
   assert_match('no path', Parse(['main', '--']).error)
-  assert_match('revision', Parse(['main', 'HEAD', '--', 'a.txt']).error)
+  assert_match('too many revisions', Parse(['main', 'HEAD', 'main', '--', 'a.txt']).error)
+  assert_match('too many revisions', Parse(['main..HEAD', 'main', '--', 'a.txt']).error)
+  assert_match('too many revisions', Parse(['--cached', 'main', 'HEAD', '--', 'a.txt']).error)
+  assert_match('unknown revision: nosuch', Parse(['nosuch', '--', 'a.txt']).error)
+  assert_match('unknown revision: nosuch', Parse(['main..nosuch', '--', 'a.txt']).error)
+enddef
+
+def TestRangeLabel()
+  assert_equal('HEAD', core.RangeLabel(Range('HEAD', '', [])))
+  assert_equal('main..HEAD', core.RangeLabel(Range('main', 'HEAD', [])))
+  assert_equal('main...HEAD', core.RangeLabel(Range('main', 'HEAD', [], true)))
+enddef
+
+def TestBlobSpec()
+  assert_equal('main:d/a.txt', core.BlobSpec('main', 'd/a.txt'))
+  assert_equal(':0:d/a.txt', core.BlobSpec(':0', 'd/a.txt'))
 enddef
 
 # --- NextHunk ---
@@ -266,7 +298,10 @@ TestSyntaxRuns()
 TestPadVirt()
 TestDisplayLinesFillEmptyLines()
 TestParseArgs()
+TestParseArgsRanges()
 TestParseArgsErrors()
+TestRangeLabel()
+TestBlobSpec()
 TestNextHunk()
 if !empty(v:errors)
   for e in v:errors

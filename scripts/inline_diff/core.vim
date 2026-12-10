@@ -214,34 +214,99 @@ export def SyntaxRuns(ids: list<number>): list<dict<number>>
   return runs
 enddef
 
-# Parse `[REV] [--] path...` like git diff. Without `--`, the first argument
-# is the revision when is_rev() accepts it; is_path() detects ambiguity.
-# Returns {rev, paths} or {error}.
+const CACHED_FLAG = '^--\%(cached\|staged\)$'
+
+# Parse `[--cached] [REV [REV] | A..B | A...B | C^!] [--] path...` like git
+# diff. Without `--`, leading arguments are revisions while is_rev() accepts
+# them; is_path() detects ambiguity. Returns {old, new, merge_base, paths}
+# (new '' is the work tree, ':0' the index) or {error}.
 export def ParseArgs(args: list<string>, Is_rev: func(string): bool,
     Is_path: func(string): bool): dict<any>
   const sep = index(args, '--')
-  var revs: list<string>
+  const head = sep >= 0 ? args->slice(0, sep) : args
+  const cached = head->copy()->filter((_, a) => a =~ CACHED_FLAG)
+  var words = head->copy()->filter((_, a) => a !~ CACHED_FLAG)
+  var revs: list<dict<any>> = []
   var paths: list<string>
   if sep >= 0
-    revs = args->slice(0, sep)
+    for word in words
+      const parsed = ParseRev(word, Is_rev)
+      if has_key(parsed, 'error')
+        return parsed
+      endif
+      revs->add(parsed)
+    endfor
     paths = args->slice(sep + 1)
-  elseif !empty(args) && Is_rev(args[0])
-    if Is_path(args[0])
-      return {error: 'ambiguous argument ' .. args[0] .. ': use -- to separate paths'}
-    endif
-    revs = args->slice(0, 1)
-    paths = args->slice(1)
   else
-    revs = []
-    paths = args
+    # Like git, leading arguments are revisions while they parse as one.
+    while !empty(words) && len(revs) < 2
+      const parsed = ParseRev(words[0], Is_rev)
+      if has_key(parsed, 'error')
+        break
+      endif
+      if Is_path(words[0])
+        return {error: 'ambiguous argument ' .. words[0] .. ': use -- to separate paths'}
+      endif
+      revs->add(parsed)
+      words = words->slice(1)
+    endwhile
+    paths = words
   endif
-  if len(revs) > 1
-    return {error: 'only one revision is allowed'}
+  const range = Combine(revs, !empty(cached))
+  if has_key(range, 'error')
+    return range
   endif
   if empty(paths)
     return {error: 'no path given'}
   endif
-  return {rev: empty(revs) ? 'HEAD' : revs[0], paths: paths}
+  return range->extendnew({paths: paths})
+enddef
+
+# One revision argument: {old, new, merge_base} for a range form (`A..B`,
+# `A...B`, `C^!`), {old} for a single revision, or {error}.
+def ParseRev(word: string, Is_rev: func(string): bool): dict<any>
+  var rev: dict<any>
+  const m = matchlist(word, '^\(.\{-}\)\(\.\.\.\=\)\(.*\)$')
+  if word =~ '\^!$'
+    rev = {old: word[: -3] .. '^', new: word[: -3], merge_base: false}
+  elseif !empty(m) && word !~ '^:'
+    rev = {old: empty(m[1]) ? 'HEAD' : m[1], new: empty(m[3]) ? 'HEAD' : m[3],
+      merge_base: m[2] == '...'}
+  else
+    rev = {old: word}
+  endif
+  for name in [rev.old] + (has_key(rev, 'new') ? [rev.new] : [])
+    if !Is_rev(name)
+      return {error: 'unknown revision: ' .. name}
+    endif
+  endfor
+  return rev
+enddef
+
+def Combine(revs: list<dict<any>>, cached: bool): dict<any>
+  const too_many = {error: 'too many revisions'}
+  if empty(revs)
+    return {old: 'HEAD', new: cached ? ':0' : '', merge_base: false}
+  elseif len(revs) == 1 && has_key(revs[0], 'new')
+    return cached ? too_many : revs[0]
+  elseif len(revs) == 1
+    return {old: revs[0].old, new: cached ? ':0' : '', merge_base: false}
+  elseif len(revs) == 2 && !cached && !has_key(revs[0], 'new') && !has_key(revs[1], 'new')
+    return {old: revs[0].old, new: revs[1].old, merge_base: false}
+  endif
+  return too_many
+enddef
+
+# Name of a parsed range for buffer names: the old revision alone when the new
+# side is the work tree.
+export def RangeLabel(range: dict<any>): string
+  return empty(range.new) ? range.old
+    : range.old .. (range.merge_base ? '...' : '..') .. range.new
+enddef
+
+# Object name of path at rev for `git cat-file` (':0' is the index).
+export def BlobSpec(rev: string, path: string): string
+  return rev == ':0' ? ':0:' .. path : rev .. ':' .. path
 enddef
 
 # Line of the count-th hunk start after (dir > 0) or before (dir < 0) lnum.
