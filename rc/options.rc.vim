@@ -445,7 +445,10 @@ augroup vimrc-auto-cursorline
 augroup END
 
 augroup vimrcEx "{{{
-  au BufRead * if line("'\"") > 0 && line("'\"") <= line("$") | exe "windo normal G" | exe "windo normal g`\"" | endif
+  " Only the window being read: windo moved every window in the tab and
+  " left G in the jumplist. Commit messages start at the top.
+  au BufReadPost * if line("'\"") >= 1 && line("'\"") <= line("$") && &ft !~# 'commit'
+        \ | exe "normal! g`\"" | endif
 augroup END " 前回の編集場所のカーソル位置から開く
 "}}}
 
