@@ -211,6 +211,24 @@ def TestWrapIndentedPastGutter()
   assert_equal([true, 'shift:6'], Wrap())
 enddef
 
+# A header and a source of the same name share a tab, header on the left;
+# other files keep their own tab and q closes the whole pair.
+def TestPairsHeaderAndSource()
+  Reset()
+  mkdir(repo .. '/inc', 'p')
+  writefile(['h'], repo .. '/inc/m.h')
+  writefile(['c'], repo .. '/m.cpp')
+  InlineDiffView m.cpp b.txt inc/m.h
+  assert_equal(['inlinediff://HEAD/inc/m.h', 'inlinediff://HEAD/m.cpp'],
+    tabpagebuflist(1)->mapnew((_, b) => bufname(b)))
+  assert_equal(['inlinediff://HEAD/b.txt'], tabpagebuflist(2)->mapnew((_, b) => bufname(b)))
+  assert_equal([1, 1], [tabpagenr(), winnr()])
+  normal q
+  assert_equal(['inlinediff://HEAD/b.txt'], TabNames())
+  delete(repo .. '/inc', 'rf')
+  delete(repo .. '/m.cpp')
+enddef
+
 def TestRevisionSeparatorAndRefresh()
   Reset()
   InlineDiffView HEAD~ -- a.py
@@ -310,6 +328,7 @@ TestCloseWithQ()
 TestMissingSides()
 TestEmptyLinesHoldASpace()
 TestPaddingHiddenFromTrailingSpaceMatch()
+TestPairsHeaderAndSource()
 TestWrapIndentedPastGutter()
 TestOpenKeepsScreenRow()
 TestRevisionSeparatorAndRefresh()

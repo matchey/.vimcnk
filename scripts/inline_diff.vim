@@ -8,7 +8,8 @@ vim9script
 #   :InlineDiffOff     disable
 #
 # :InlineDiffView [rev] [--] path... opens a read-only unified diff of each
-# file in its own tab, with syntax highlighting on both sides.
+# file in its own tab (a C/C++ header and source of the same name side by
+# side), with syntax highlighting on both sides.
 
 if exists('g:loaded_inline_diff')
   finish
@@ -20,6 +21,7 @@ if !exists('*diff')
 endif
 
 import './inline_diff/core.vim' as core
+import './file_pairs.vim' as pairs
 
 g:inline_diff_debounce = get(g:, 'inline_diff_debounce', 200)
 g:inline_diff_sign_priority = get(g:, 'inline_diff_sign_priority', 10)
@@ -490,9 +492,11 @@ def Renames(range: dict<any>, root: string, cache: dict<dict<string>>): dict<str
   return cache[root]
 enddef
 
-# Open the unified diff of one file in a new tab; returns success.
-def OpenView(range: dict<any>, label: string, file: string,
-    renames: dict<dict<string>>): bool
+# Open the unified diff of one file in a new tab, or with split beside the
+# current window; returns success. ctx: {range, label, renames (cache)}.
+def OpenView(ctx: dict<any>, file: string, split: bool): bool
+  const range = ctx.range
+  const label = ctx.label
   const abs = resolve(fnamemodify(file, ':p'))
   if isdirectory(abs)
     Error('not a file: ' .. file)
@@ -504,7 +508,7 @@ def OpenView(range: dict<any>, label: string, file: string,
     return false
   endif
   const base = target->extendnew({spec: core.BlobSpec(range.old,
-    get(Renames(range, target.root, renames), target.path, target.path))})
+    get(Renames(range, target.root, ctx.renames), target.path, target.path))})
   if !HasNew(range, target, abs) && !InRev(base)
     Error('not found in ' .. label .. ': ' .. file)
     return false
@@ -524,7 +528,9 @@ def OpenView(range: dict<any>, label: string, file: string,
   if bufexists(name)
     execute 'silent bwipeout! ' .. bufnr(name)
   endif
-  if ReusableWindow()
+  if split
+    rightbelow vnew
+  elseif ReusableWindow()
     enew
   else
     tabnew
@@ -640,9 +646,14 @@ def OpenTarget(view: dict<any>): string
   return g:FugitiveFind(spec, g:FugitiveExtractGitDir(view.root))
 enddef
 
+# Close the tab, header/source pairs together.
 def ViewClose()
+  const others = tabpagebuflist()
+    ->filter((_, b) => empty(getbufvar(b, 'inline_diff_view', {})))
   if tabpagenr('$') > 1
     tabclose
+  elseif empty(others)
+    quitall
   else
     quit
   endif
@@ -655,8 +666,9 @@ def View(args: list<string>)
     Error(parsed.error)
     return
   endif
-  if len(parsed.paths) > &tabpagemax
-    Error(printf('%d files exceed ''tabpagemax'' (%d)', len(parsed.paths), &tabpagemax))
+  const groups = pairs.Group(parsed.paths, false)
+  if len(groups) > &tabpagemax
+    Error(printf('%d tabs exceed ''tabpagemax'' (%d)', len(groups), &tabpagemax))
     return
   endif
   DefineViewTypes()
@@ -670,11 +682,16 @@ def View(args: list<string>)
     endif
     range = parsed->extendnew({old: trim(base.out)})
   endif
+  final ctx = {range: range, label: core.RangeLabel(parsed), renames: {}}
   var first = 0
-  var renames: dict<dict<string>> = {}
-  for path in parsed.paths
-    if OpenView(range, core.RangeLabel(parsed), path, renames) && first == 0
-      first = tabpagenr()
+  for group in groups
+    var opened = false
+    for path in group
+      opened = OpenView(ctx, path, opened) || opened
+    endfor
+    if opened
+      wincmd t
+      first = first == 0 ? tabpagenr() : first
     endif
   endfor
   if first > 0

@@ -92,6 +92,8 @@ colour after the padding.
 
 `:InlineDiffView [rev] [--] path...` opens a read-only unified diff of each
 file in its own tab (arguments as in `git diff`; `rev` defaults to `HEAD`).
+A C/C++ header and source of the same name share a tab side by side, as with
+`:TabPairs` below.
 Instead of the work tree, the new side can be a revision (`A B`, `A..B`,
 `A...B` from the merge base, `C^!` for a commit's own changes) or the index
 (`--cached [rev]`).
@@ -103,7 +105,7 @@ revision or the index opens read-only through vim-fugitive; `<C-^>` returns
 to the same view), and `q` closes the tab.
 A renamed file is compared with its old path (git's rename detection), and a
 file missing from one side is shown as entirely added or deleted. Opening
-more files than `'tabpagemax'` is refused.
+more tabs than `'tabpagemax'` is refused.
 
 `:TabPairs` opens the argument list two files per tab, split vertically, with
 a C/C++ header and source of the same name (`.h`/`.hpp` and `.c`/`.cc`/`.cpp`,
