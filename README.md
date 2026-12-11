@@ -105,6 +105,10 @@ A renamed file is compared with its old path (git's rename detection), and a
 file missing from one side is shown as entirely added or deleted. Opening
 more files than `'tabpagemax'` is refused.
 
+`:TabPairs` opens the argument list two files per tab, split vertically, with
+a C/C++ header and source of the same name (`.h`/`.hpp` and `.c`/`.cc`/`.cpp`,
+in any directory) sharing a tab (used by `vimv` in `~/.mcnk`).
+
 Added and changed lines get a full-line background (through a sign, so the
 sign column opens while there are changes); changed words are emphasized.
 Colours are background only, so syntax colours stay visible. Override the
