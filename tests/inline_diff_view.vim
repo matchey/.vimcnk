@@ -116,9 +116,9 @@ def TestHunkJumpAndOpen()
   Reset()
   InlineDiffView a.py
   cursor(1, 1)
-  normal ]c
+  assert_match('\[2/2\]', execute('normal ]c'))
   assert_equal(5, line('.'))
-  normal [c
+  assert_match('\[1/2\]', execute('normal [c'))
   assert_equal(1, line('.'))
   # A deleted row opens the source at the next new line.
   cursor(2, 1)

@@ -290,7 +290,8 @@ def TestHunkJump()
   assert_equal(2, line('.'))
   normal ]c
   assert_equal(5, line('.'))
-  normal ]c
+  # At the last hunk the cursor stays and the position is still shown.
+  assert_match('\[2/2\]', execute('normal ]c'))
   assert_equal(5, line('.'))
   normal 2[c
   assert_equal(2, line('.'))

@@ -294,6 +294,15 @@ def TestNextHunk()
   assert_equal(0, core.NextHunk([], 1, 1, 1))
 enddef
 
+def TestHunkPosition()
+  const starts = [3, 10, 20]
+  assert_equal('', core.HunkPosition([], 1))
+  assert_equal('[0/3]', core.HunkPosition(starts, 2))
+  assert_equal('[1/3]', core.HunkPosition(starts, 3))
+  assert_equal('[2/3]', core.HunkPosition(starts, 19))
+  assert_equal('[3/3]', core.HunkPosition(starts, 99))
+enddef
+
 TestHunksChange()
 TestHunksAnchors()
 TestHunksAtTopHaveEmptyOtherSide()
@@ -324,6 +333,7 @@ TestBlobSpec()
 TestRenameArgs()
 TestParseRenames()
 TestNextHunk()
+TestHunkPosition()
 if !empty(v:errors)
   for e in v:errors
     echomsg e

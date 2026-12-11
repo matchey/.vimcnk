@@ -79,7 +79,8 @@ It is display only.
 - `:InlineDiff {rev}` enables it or switches the base; `:0` is the index.
   `<Tab>` completes branches, tags, `HEAD`, `HEAD~`, and `:0`.
 - `:InlineDiffOff` disables it.
-- `]c` / `[c` jump between hunks while enabled (built-in behavior in diff mode).
+- `]c` / `[c` jump between hunks while enabled and show the position, such as
+  `[2/5]` (built-in behavior in diff mode).
   `<C-j>` / `<C-k>` do the same here, in `:InlineDiffView`, and in diff mode.
 
 The base revision is read when the view is enabled; run `:InlineDiff {rev}`
@@ -100,9 +101,9 @@ Instead of the work tree, the new side can be a revision (`A B`, `A..B`,
 Old and new lines are syntax highlighted from their own version of the file,
 so an edit such as an unclosed string on one side does not affect the other.
 Old/new line numbers are shown in front of each line. `]c` / `[c` jump between
-hunks, `<CR>` edits the file at that line, at the same screen row (a
-revision or the index opens read-only through vim-fugitive; `<C-^>` returns
-to the same view), and `q` closes the tab.
+hunks (showing the position, such as `[2/5]`), `<CR>` edits the file at that
+line, at the same screen row (a revision or the index opens read-only through
+vim-fugitive; `<C-^>` returns to the same view), and `q` closes the tab.
 A renamed file is compared with its old path (git's rename detection), and a
 file missing from one side is shown as entirely added or deleted. Opening
 more tabs than `'tabpagemax'` is refused.

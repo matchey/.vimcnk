@@ -246,10 +246,15 @@ def JumpHunk(dir: number, count: number)
     execute 'normal! ' .. count .. (dir > 0 ? ']c' : '[c')
     return
   endif
-  const lnum = core.NextHunk(state.hunk_starts, line('.'), dir, count)
+  GotoHunk(state.hunk_starts, dir, count)
+enddef
+
+def GotoHunk(starts: list<number>, dir: number, count: number)
+  const lnum = core.NextHunk(starts, line('.'), dir, count)
   if lnum > 0
     execute 'normal! ' .. lnum .. 'G'
   endif
+  echo core.HunkPosition(starts, line('.'))
 enddef
 
 def SetMaps(state: dict<any>)
@@ -593,10 +598,7 @@ def ApplyWrapIndent()
 enddef
 
 def ViewJump(dir: number, count: number)
-  const lnum = core.NextHunk(b:inline_diff_view.hunk_starts, line('.'), dir, count)
-  if lnum > 0
-    execute 'normal! ' .. lnum .. 'G'
-  endif
+  GotoHunk(b:inline_diff_view.hunk_starts, dir, count)
 enddef
 
 # Edit the new side at the cursor row's new line; deleted rows use the next

@@ -343,3 +343,13 @@ export def NextHunk(starts: list<number>, lnum: number, dir: number, count: numb
   endif
   return candidates[min([count, len(candidates)]) - 1]
 enddef
+
+# "[x/n]" where x counts the hunks starting at or above lnum, like the
+# search count; empty when there are no hunks.
+export def HunkPosition(starts: list<number>, lnum: number): string
+  if empty(starts)
+    return ''
+  endif
+  const x = starts->copy()->filter((_, s) => s <= lnum)->len()
+  return printf('[%d/%d]', x, len(starts))
+enddef
