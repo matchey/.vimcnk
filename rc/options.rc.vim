@@ -261,7 +261,16 @@ colorscheme molokai
 " set background=dark
 syntax on "コードの色分け
 set t_Co=256 "カラースキーム反映させるのに必要
-highlight Normal ctermbg=none
+" 24-bit colour when the terminal advertises it; tmux/screen TERM values do not
+" get the RGB escape sequences automatically.
+if has('termguicolors') && $COLORTERM =~# 'truecolor\|24bit'
+  if &term =~# '^\%(screen\|tmux\)'
+    let &t_8f = "\<Esc>[38;2;%lu;%lu;%lum"
+    let &t_8b = "\<Esc>[48;2;%lu;%lu;%lum"
+  endif
+  set termguicolors
+endif
+highlight Normal ctermbg=none guibg=NONE
 set scrolloff=1 " カーソル位置をウィンドウ端からn行残してスクロール
 
 set listchars=tab:>-
@@ -370,7 +379,7 @@ function! s:SignAndHighlightLine(hlline)
   let vsn              = b:Vm_sign_number
   let b:Vm_sign_number = b:Vm_sign_number + 1
 
-  highlight JupyterCellFmt term=underline cterm=underline ctermul=Green
+  highlight JupyterCellFmt term=underline cterm=underline ctermul=Green gui=underline guisp=#00ff00
 endfun
 
 function! s:HighlightJupyCellFmt()
@@ -412,7 +421,7 @@ augroup vimrc-auto-cursorline
   function! s:auto_cursorline(event)
     if a:event ==# 'WinEnter'
       setlocal cursorline
-      hi CursorLine term=reverse cterm=underline guibg=Grey90 ctermul=LightBlue
+      hi CursorLine term=reverse cterm=underline ctermul=LightBlue gui=underline guisp=#5fd7ff
       let s:cursorline_lock = 2
     elseif a:event ==# 'WinLeave'
       setlocal nocursorline
@@ -429,14 +438,17 @@ augroup vimrc-auto-cursorline
       endif
     elseif a:event ==# 'CursorHold'
       " setlocal cursorline
-      hi CursorLine term=reverse cterm=underline guibg=Grey90 ctermul=LightBlue
+      hi CursorLine term=reverse cterm=underline ctermul=LightBlue gui=underline guisp=#5fd7ff
       let s:cursorline_lock = 1
     endif
   endfunction
 augroup END
 
 augroup vimrcEx "{{{
-  au BufRead * if line("'\"") > 0 && line("'\"") <= line("$") | exe "windo normal G" | exe "windo normal g`\"" | endif
+  " Only the window being read: windo moved every window in the tab and
+  " left G in the jumplist. Commit messages start at the top.
+  au BufReadPost * if line("'\"") >= 1 && line("'\"") <= line("$") && &ft !~# 'commit'
+        \ | exe "normal! g`\"" | endif
 augroup END " 前回の編集場所のカーソル位置から開く
 "}}}
 
@@ -648,9 +660,12 @@ execute 'source' fnamemodify(expand('<sfile>'), ':h:h').'/scripts/MakeInCpp.vim'
 execute 'source' fnamemodify(expand('<sfile>'), ':h:h').'/scripts/clear_undo.vim'
 execute 'source' fnamemodify(expand('<sfile>'), ':h:h').'/scripts/trim_trailing_spaces.vim'
 execute 'source' fnamemodify(expand('<sfile>'), ':h:h').'/scripts/vnewTab.vim'
+execute 'source' fnamemodify(expand('<sfile>'), ':h:h').'/scripts/file_pairs.vim'
 execute 'source' fnamemodify(expand('<sfile>'), ':h:h').'/scripts/histignore.vim'
 execute 'source' fnamemodify(expand('<sfile>'), ':h:h').'/scripts/SetRelativeNumber.vim'
 execute 'source' fnamemodify(expand('<sfile>'), ':h:h').'/scripts/DiffOrig.vim'
+execute 'source' fnamemodify(expand('<sfile>'), ':h:h').'/scripts/inline_diff.vim'
+execute 'source' fnamemodify(expand('<sfile>'), ':h:h').'/scripts/cterm_to_gui.vim'
 if has('terminal')
   execute 'source' fnamemodify(expand('<sfile>'), ':h:h').'/scripts/SessionFunc.vim'
 endif
